@@ -152,6 +152,8 @@ Without `mock`, these URL options override the configuration: `printerfeed`, `pr
 
 Before you commit, run `tools/check.sh`. It needs the static server above, `node`, `google-chrome` and `pip install websocket-client`. It checks JS syntax, boots the page in headless Chrome in each mock state with no console errors, checks that no text is under 17.4 px, and runs the node and Python unit tests. Take screenshots with `python3 tools/shot.py '<url>' out.png`.
 
+The pictures in this README come from `tools/screenshots.sh`. It uses mock mode with a real frame from an H2S chamber camera in place of the video, and draws that frame's job toolpath over it (both in [`docs/example/`](docs/example/)). If you change the page's layout or look, run it again and commit the new pictures with your change.
+
 ## Troubleshooting
 
 | You see | Cause and fix |

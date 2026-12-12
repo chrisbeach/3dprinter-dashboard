@@ -104,12 +104,12 @@
 #printer .job { margin-top: 8px; }
 #printer .job > .label, #printer .ams > .label { color: var(--lavtext); filter: none; }
 #printer .job .value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
-  font-size: 40px; line-height: 44px; min-height: 44px; }
+  font-size: 44px; line-height: 48px; min-height: 48px; }
 #printer .progress { margin-top: 10px; }
 
 /* progress: the percentage over a pill that fills */
 #printer .percent { display: flex; align-items: baseline; gap: 8px; color: var(--accent); line-height: 1; }
-#printer .percent .value { font-size: 150px; line-height: 132px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+#printer .percent .value { font-size: 176px; line-height: 152px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 #printer .percent .sign { font-size: var(--fs-figure); filter: brightness(0.8); }
 #printer .progress.none .percent { visibility: hidden; } /* no job: the empty track alone, the column's layout unmoved */
 #printer .bar-track { height: 32px; margin-top: 12px; border-radius: 16px; background: #1d1a28; overflow: hidden; }
@@ -134,9 +134,13 @@
 #printer .heat .now .line { fill: #fff; }
 #printer .heat .now.none { display: none; }
 
-#printer .trio { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 24px; margin-top: 22px; }
-#printer .trio > .readout > .label { color: var(--lavtext); filter: none; }
-#printer .trio .value { font-size: var(--fs-stat); line-height: 46px; min-height: 46px; }
+/* the job's figures where the column has room for them: LAYER up beside the title (left of PRINTING, over the job's
+   name), REMAINING and FINISH to the right of the percentage, on its baseline */
+#printer .figures { display: flex; align-items: flex-end; }
+#printer .times { margin-left: auto; display: flex; gap: 36px; padding-bottom: 8px; }
+#printer :is(.layer, .times .readout) > .label { color: var(--lavtext); filter: none; }
+#printer :is(.layer, .times) .value { font-size: var(--fs-stat); line-height: 46px; min-height: 46px; }
+#printer .side > .layer { position: absolute; left: 0; bottom: 100%; margin-bottom: 14px; max-width: 250px; }
 /* the stage (what the printer is doing within a running job) in LAYER's note: in the accent, and free to run on under
    REMAINING and FINISH, which never carry a note — CHECKING NOZZLE TEMPERATURE is wider than one column */
 #printer .layer .note.stage { color: var(--accent); overflow: visible; text-overflow: clip; }
@@ -144,16 +148,16 @@
 /* the settings it was sliced with (while a job prints, and once it has printed: #printer.titled — PRINTING / PRINTED
    is the title, so the state's block gives way to them) and the printer's own: each a ruled heading over a row of
    chips, the figure in pale and what it is small after it (printer-logic.js settingsChips, machineChips) */
-#printer .section { display: flex; align-items: baseline; gap: 12px; margin-top: 22px; white-space: nowrap; }
+#printer .section { display: flex; align-items: baseline; gap: 12px; margin-top: 30px; white-space: nowrap; }
 #printer .section::after { content: ''; flex: 1; align-self: center; height: 2px; min-width: 24px; background: var(--accent); opacity: 0.35; }
 #printer .section .label { font-size: var(--fs-small); letter-spacing: 0.08em; color: var(--accent); }
 #printer .section .name { font-size: var(--fs-title); letter-spacing: 0.04em; color: var(--pale); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #printer .section .note { font-size: var(--fs-small); letter-spacing: 0.04em; color: var(--lavtext); }
 #printer .section .note:empty, #printer .section .name:empty { display: none; }
-#printer .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-#printer .chip { font-size: 23px; line-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--pale); box-shadow: inset 0 0 0 2px #ffffff30;
+#printer .chips { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+#printer .chip { font-size: 26px; line-height: 48px; padding: 0 16px; border-radius: 24px; color: var(--pale); box-shadow: inset 0 0 0 2px #ffffff30;
   white-space: nowrap; font-variant-numeric: tabular-nums; }
-#printer .chip small { font-size: var(--fs-small); letter-spacing: 0.04em; color: var(--lavtext); margin-left: 7px; }
+#printer .chip small { font-size: var(--fs-body); letter-spacing: 0.04em; color: var(--lavtext); margin-left: 8px; }
 #printer .chip[data-level="ok"] { color: var(--accent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 #printer .chip[data-level="warn"] { color: var(--amber); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent); }
 #printer .chip[data-level="alarm"] { color: var(--red); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--red) 65%, transparent); }
