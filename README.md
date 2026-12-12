@@ -1,6 +1,6 @@
 # 3dprinter-dashboard
 
-A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LAN connection.
+A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LAN connection, with a "hologram" of the final print overlaid on live video from the chamber.
 
 ![The dashboard during a print](docs/screenshots/printing.png)
 
