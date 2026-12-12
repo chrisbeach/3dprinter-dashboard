@@ -2,8 +2,6 @@
 
 A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LAN connection, with a "hologram" of the final print overlaid on live video from the chamber.
 
-![The power-on sequence](docs/screenshots/power-on.gif)
-
 ![The live view: the chamber camera with the job's walls drawn over it as the print head moves](docs/screenshots/live.webp)
 
 ## Features
