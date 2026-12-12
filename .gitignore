@@ -5,3 +5,4 @@ __pycache__/
 server/hms_en.json
 server/bin/go2rtc
 node_modules/
+.screenshots-tmp.*/
