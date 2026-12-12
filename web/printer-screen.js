@@ -180,9 +180,13 @@ export function createPrinter(root, cfg, params) {
 
   document.fonts?.ready.then(() => { heat.plan = null; if (state.shown) render(); }); // the numbers are fitted by their width in Antonio
 
-  // `?mock&printerstill=<image>`: a frame of the camera in the player's place, to check the walls against (printer.js CAMERA)
+  // `?mock&printerstill=<image or .webm/.mp4 clip>`: a frame, or a looping clip, of the camera in the player's place, to
+  // check the walls against (printer.js CAMERA) and for the README's pictures (tools/screenshots.sh)
   const still = mock && params.get('printerstill');
-  if (still) Object.assign(el('img', 'still', picture), { src: still });
+  if (still) {
+    const clip = /\.(webm|mp4)$/i.test(new URL(still, location.href).pathname);
+    Object.assign(el(clip ? 'video' : 'img', 'still', picture), clip ? { src: still, muted: true, loop: true, autoplay: true, playsInline: true } : { src: still });
+  }
 
   function setPlayer(on) {
     if (on && !state.player && videoUrl) {

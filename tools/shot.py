@@ -3,6 +3,7 @@
 
     python3 tools/shot.py 'http://127.0.0.1:8094/printer.html?mock=1' out.png [--wait 6] [--port 9231]
     python3 tools/shot.py '<url>' out.png --frames 20 --interval 0.2      # out.png, out_1.png, … for an animation
+    python3 tools/shot.py '<url>' out.png --frames 80 --interval 0 --frame-eval '<js using i>'  # e.g. step a clip
 
 Chrome's --screenshot/--virtual-time-budget captures after a handful of animation frames,
 before the eased materials settle; this drives a real headless browser, waits, and grabs the
@@ -37,6 +38,7 @@ def main():
     ap.add_argument('--eval', default='', help='JS to run after the wait, before capture (diagnostics)')
     ap.add_argument('--frames', type=int, default=1, help='capture N frames (out, out_1, …) --interval apart')
     ap.add_argument('--interval', type=float, default=0.4)
+    ap.add_argument('--frame-eval', default='', help='JS run (awaited) before each frame, with `i` the frame index (e.g. seek a clip)')
     a = ap.parse_args()
 
     errors = []
@@ -61,6 +63,8 @@ def main():
         report['errors'] = errors
         print(json.dumps(report, separators=(',', ':'), ensure_ascii=False))
         for i in range(a.frames):
+            if a.frame_eval:
+                cdp.call('Runtime.evaluate', {'expression': f'(async (i) => {{ {a.frame_eval} }})({i})', 'awaitPromise': True})
             shot = cdp.call('Page.captureScreenshot', {'format': 'png'})
             out = a.out if i == 0 else a.out.replace('.png', f'_{i}.png')
             with open(out, 'wb') as f:
