@@ -3,12 +3,14 @@ import json
 import logging
 import os
 import tempfile
+import time
 import unittest
 
 import aiomqtt
 from aiohttp.test_utils import TestClient, TestServer
 
 import printer_server
+from fake_sliced import sliced_3mf
 from printer_config import Config
 from printer_server import Hub, build_app, load_fault_texts, mqtt_session, serial_from_topic
 
@@ -42,7 +44,7 @@ class ConfigJson(AppTest):
         response = await self.client.get('/config.json')
         self.assertEqual(response.status, 200)
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
-        self.assertEqual(await response.json(), {'name': None, 'plan': None, 'toolpath': None, 'power': None})
+        self.assertEqual(await response.json(), {'name': None, 'plan': 'printer/plan', 'toolpath': 'printer/toolpath', 'power': None})
 
 
 class ConfigJsonSet(AppTest):
@@ -52,8 +54,62 @@ class ConfigJsonSet(AppTest):
     async def test_values_from_the_environment(self):
         response = await self.client.get('/config.json')
         self.assertEqual(await response.json(), {
-            'name': 'H2S', 'plan': 'http://h:1/plan', 'toolpath': None,
+            'name': 'H2S', 'plan': 'http://h:1/plan', 'toolpath': 'printer/toolpath',
             'power': {'prometheus': 'http://prom:9090', 'query': 'watts', 'ageQuery': None, 'label': None, 'unit': 'W'}})
+
+
+class JobRoutes(AppTest):
+    """PUT /printer/job, then the printer starts the job: its plan and toolpath from the file."""
+    env = {'PRINTER_WRITE_TOKEN': 'secret'}
+    auth = {'Authorization': 'Bearer secret'}
+
+    def run_job(self, name, layers, state='RUNNING'):
+        hub = self.client.app[printer_server.HUB]
+        hub.mqtt = True
+        hub.on_report({'print': {'gcode_state': state, 'subtask_name': name, 'total_layer_num': layers}}, time.time())
+
+    async def test_an_upload_becomes_the_running_job_s(self):
+        response = await self.client.put('/printer/job', data=sliced_3mf(layers=5), headers=self.auth)
+        self.assertEqual(response.status, 200)
+        self.assertEqual((await response.json())['layers'], 5)
+        self.run_job('box', 5)
+        toolpath = await (await self.client.get('/printer/toolpath?job=box&printing=1')).json()
+        self.assertEqual(toolpath['job'], 'box')
+        self.assertTrue(toolpath['printing'])
+        self.assertEqual(toolpath['toolpath']['bounds'], [100.0, 100.0, 0.0, 120.0, 120.0, 1.0])
+        plan = await (await self.client.get('/printer/plan?job=box&printing=1')).json()
+        self.assertEqual(len(plan['plan']['starts']), 6)
+        self.assertEqual(plan['settings']['walls'], 2)
+
+    async def test_another_job_gets_nulls(self):
+        await self.client.put('/printer/job', data=sliced_3mf(layers=5), headers=self.auth)
+        self.run_job('box', 9)  # not the uploaded file's layer count
+        self.assertIsNone((await (await self.client.get('/printer/toolpath?job=box')).json())['toolpath'])
+        plan = await (await self.client.get('/printer/plan?job=other')).json()
+        self.assertEqual((plan['plan'], plan['settings']), (None, None))
+
+    async def test_a_finished_job_does_not_claim(self):
+        await self.client.put('/printer/job', data=sliced_3mf(layers=5), headers=self.auth)
+        self.run_job('old', 5, state='FINISH')
+        self.assertIsNone((await (await self.client.get('/printer/toolpath?job=old')).json())['toolpath'])
+
+    async def test_the_upload_needs_the_token(self):
+        response = await self.client.put('/printer/job', data=sliced_3mf())
+        self.assertEqual(response.status, 401)
+
+    async def test_a_file_that_is_not_sliced_is_refused(self):
+        response = await self.client.put('/printer/job', data=b'not a 3mf', headers=self.auth)
+        self.assertEqual(response.status, 400)
+        self.assertEqual(os.listdir(os.path.join(self.tmp.name, 'jobs')), [])
+
+    async def test_too_large_is_refused(self):
+        limit = printer_server.MAX_UPLOAD
+        printer_server.MAX_UPLOAD = 1000
+        try:
+            response = await self.client.put('/printer/job', data=sliced_3mf(), headers=self.auth)
+            self.assertEqual(response.status, 413)
+        finally:
+            printer_server.MAX_UPLOAD = limit
 
 
 class Static(AppTest):

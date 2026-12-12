@@ -16,6 +16,10 @@ REPO_DIR = os.path.dirname(SERVER_DIR)
 DEFAULT_LISTEN = '0.0.0.0:8109'
 DEFAULT_CODE_FILE = '~/.config/bambu/access-code'
 DEFAULT_DATA_DIR = '~/.local/share/3dprinter-dashboard'
+# The plan and toolpath this service answers itself, from the files studio/studio_upload.py sends it (relative to the
+# page, so they work behind a proxy). PRINTER_PLAN_URL / PRINTER_TOOLPATH_URL point the page at another service instead.
+BUILT_IN_PLAN = 'printer/plan'
+BUILT_IN_TOOLPATH = 'printer/toolpath'
 DEFAULT_GO2RTC_WS = 'http://127.0.0.1:1985/api/ws?src=printer'
 CAMERA_PORT = 322   # the printer's RTSPS camera
 
@@ -111,7 +115,8 @@ class Config:
 
     def client_config(self):
         """GET /config.json."""
-        return {'name': self.name, 'plan': self.plan_url, 'toolpath': self.toolpath_url, 'power': self.power}
+        return {'name': self.name, 'plan': self.plan_url or BUILT_IN_PLAN, 'toolpath': self.toolpath_url or BUILT_IN_TOOLPATH,
+                'power': self.power}
 
     def go2rtc_streams(self):
         """go2rtc's stream for the camera. rtspx:// is RTSPS without certificate checks (the printer's CA is Bambu's own)."""

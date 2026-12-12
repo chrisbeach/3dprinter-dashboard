@@ -8,10 +8,13 @@
                                HISTORY_EVERY s. `state` = {online, mqtt, ...printer_state.view(), alert}.
     GET /printer/state         the same state, once
     PUT /printer/alert         {"text", "minutes"}: a message for the page; an empty text clears it
+    PUT /printer/job           a sliced .gcode.3mf as Bambu Studio sent it (studio/studio_upload.py), for the next job
+    GET /printer/plan          ?job=<name>: that job's {plan, settings} from its file (gcode.py), or nulls
+    GET /printer/toolpath      ?job=<name>: that job's outer walls from its file, the camera hologram, or null
     WS  /printer/video         go2rtc's player socket for the chamber camera, relayed (go2rtc's API stays on loopback)
     GET /healthz
 
-The PUT needs `Authorization: Bearer <PRINTER_WRITE_TOKEN>` when that variable is set.
+The PUTs need `Authorization: Bearer <PRINTER_WRITE_TOKEN>` when that variable is set.
 
 The printer is read over its LAN MQTT (TLS :8883, user bblp, the access code). The only message sent is the
 request for a full report. Configuration: environment variables or .env (printer_config.py, .env.example).
@@ -33,6 +36,7 @@ import aiomqtt
 from aiohttp import web
 
 import printer_state
+from job_files import JobFiles
 from printer_config import Config, ConfigError, load_env_file
 
 log = logging.getLogger('3dprinter-dashboard')
@@ -50,6 +54,9 @@ INDEX = 'printer.html'
 CONFIG = web.AppKey('config', Config)
 HUB = web.AppKey('hub', object)
 HTTP = web.AppKey('http', aiohttp.ClientSession)
+JOBS = web.AppKey('jobs', JobFiles)
+MAX_UPLOAD = 256 << 20  # bytes: the largest sliced file taken
+MATCH_EVERY = 5.0       # s between looks at which job the printer is running
 
 
 def load_fault_texts(path):
@@ -173,6 +180,19 @@ async def history_loop(hub):
         await asyncio.sleep(HISTORY_STEP)
 
 
+def match_job(hub, jobs, now):
+    """While the printer runs a job, give it its uploaded file (JobFiles.match)."""
+    st = hub.state(now)
+    if st['online'] and st['printing'] and not st['job']['system']:
+        jobs.match(st['job']['name'], st['job']['layers'], now)
+
+
+async def job_loop(hub, jobs):
+    while True:
+        match_job(hub, jobs, time.time())
+        await asyncio.sleep(MATCH_EVERY)
+
+
 def require_token(handler):
     """Reject the request with 401 unless it carries the write token (when one is configured)."""
     async def checked(request):
@@ -249,6 +269,49 @@ async def alert_put(request):
     return web.json_response({'alert': text or None}, headers=CORS)
 
 
+@require_token
+async def job_put(request):
+    """The body: a sliced .gcode.3mf. Kept as the newest upload, for the next job the printer starts."""
+    jobs = request.app[JOBS]
+    os.makedirs(jobs.folder, exist_ok=True)
+    part = jobs.path(f'.upload-{os.getpid()}-{id(request)}.part')
+    size = 0
+    try:
+        with open(part, 'wb') as f:
+            async for chunk in request.content.iter_chunked(1 << 16):
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    return web.json_response({'error': f'larger than {MAX_UPLOAD >> 20} MiB'}, status=413)
+                f.write(chunk)
+        entry = await asyncio.get_running_loop().run_in_executor(None, jobs.add, part, time.time())
+    except ValueError as err:
+        return web.json_response({'error': str(err)}, status=400)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+    match_job(request.app[HUB], jobs, time.time())  # a job already running when its file arrives
+    return web.json_response({'file': entry['file'], 'layers': entry['layers']}, headers=CORS)
+
+
+async def job_answers(request):
+    """(job, printing, the job's answers or None) for GET /printer/plan and /printer/toolpath."""
+    job = request.query.get('job', '')
+    match_job(request.app[HUB], request.app[JOBS], time.time())
+    answers = await asyncio.get_running_loop().run_in_executor(None, request.app[JOBS].answers_for, job) if job else None
+    return job, request.query.get('printing') == '1', answers
+
+
+async def plan_get(request):
+    job, printing, answers = await job_answers(request)
+    return web.json_response({'job': job, 'printing': printing, 'plan': answers and answers['plan'],
+                              'settings': answers and answers['settings']}, headers=CORS)
+
+
+async def toolpath_get(request):
+    job, printing, answers = await job_answers(request)
+    return web.json_response({'job': job, 'printing': printing, 'toolpath': answers and answers['toolpath']}, headers=CORS)
+
+
 async def video(request):
     """Relay the page's player socket (go2rtc's /api/ws protocol: WebRTC signalling, MSE fallback) to go2rtc."""
     socket = web.WebSocketResponse(max_msg_size=0)
@@ -281,10 +344,12 @@ def build_app(config=None, hub=None, background=True):
     app = web.Application()
     app[CONFIG] = config
     app[HUB] = hub or Hub(load_fault_texts(config.fault_texts))
+    app[JOBS] = JobFiles(config.data_dir)
 
     async def lifecycle(app):
         app[HTTP] = aiohttp.ClientSession()
-        tasks = [asyncio.ensure_future(mqtt_loop(app[HUB], config)), asyncio.ensure_future(history_loop(app[HUB]))] if background else []
+        tasks = [asyncio.ensure_future(mqtt_loop(app[HUB], config)), asyncio.ensure_future(history_loop(app[HUB])),
+                 asyncio.ensure_future(job_loop(app[HUB], app[JOBS]))] if background else []
         yield
         for task in tasks:
             task.cancel()
@@ -292,7 +357,8 @@ def build_app(config=None, hub=None, background=True):
 
     app.cleanup_ctx.append(lifecycle)
     app.add_routes([web.get('/printer/state', state), web.get('/printer/events', events), web.get('/printer/video', video),
-                    web.put('/printer/alert', alert_put), web.get('/healthz', healthz),
+                    web.put('/printer/alert', alert_put), web.put('/printer/job', job_put),
+                    web.get('/printer/plan', plan_get), web.get('/printer/toolpath', toolpath_get), web.get('/healthz', healthz),
                     web.get('/config.json', client_config), web.get('/', index)])
     if os.path.isdir(config.web_dir):
         app.router.add_static('/', config.web_dir)

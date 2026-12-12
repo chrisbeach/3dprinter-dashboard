@@ -48,7 +48,7 @@ class EnvFile(unittest.TestCase):
 
 class Settings(unittest.TestCase):
     def test_client_config_all_unset(self):
-        self.assertEqual(Config({}).client_config(), {'name': None, 'plan': None, 'toolpath': None, 'power': None})
+        self.assertEqual(Config({}).client_config(), {'name': None, 'plan': 'printer/plan', 'toolpath': 'printer/toolpath', 'power': None})
 
     def test_power_needs_both_prometheus_and_query(self):
         self.assertIsNone(Config({'PRINTER_POWER_PROMETHEUS': 'http://prom:9090'}).power)

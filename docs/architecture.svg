@@ -1,41 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="Helvetica, Arial, sans-serif" role="img" aria-label="3dprinter-dashboard architecture: the printer feeds printer_server.py over MQTT and go2rtc over RTSPS; both serve the browser page; optional plan, toolpath and Prometheus services are fetched by the page">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" font-family="Helvetica, Arial, sans-serif" role="img" aria-label="3dprinter-dashboard architecture: the printer feeds printer_server.py over MQTT and go2rtc over RTSPS; studio_upload.py beside Bambu Studio sends printer_server.py each sliced job; both servers serve the browser page; Prometheus, or your own plan and toolpath services, are optional and fetched by the page">
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/>
     </marker>
   </defs>
   <g stroke="#8b949e" stroke-width="2" fill="none" marker-end="url(#a)">
-    <path d="M200,80 H356"/>
-    <path d="M200,220 H356"/>
-    <path d="M600,80 H736"/>
-    <path d="M600,220 H736"/>
-    <path d="M480,124 V176" marker-start="url(#a)"/>
-    <path d="M810,290 V264"/>
+    <path d="M480,64 V116"/>
+    <path d="M200,160 H356"/>
+    <path d="M200,300 H356"/>
+    <path d="M600,160 H736"/>
+    <path d="M600,300 H736"/>
+    <path d="M480,204 V256" marker-start="url(#a)"/>
+    <path d="M810,370 V344"/>
   </g>
   <g fill="#8b949e" font-size="13" text-anchor="middle">
-    <text x="278" y="70">MQTT · TLS :8883</text>
-    <text x="278" y="100">read-only</text>
-    <text x="278" y="210">camera · RTSPS :322</text>
-    <text x="668" y="70">page · SSE</text>
-    <text x="668" y="210">WebRTC :8556</text>
-    <text x="490" y="154" text-anchor="start">player socket (WS)</text>
+    <text x="490" y="94" text-anchor="start">PUT /printer/job · the sliced file</text>
+    <text x="278" y="150">MQTT · TLS :8883</text>
+    <text x="278" y="180">read-only</text>
+    <text x="278" y="290">camera · RTSPS :322</text>
+    <text x="668" y="150">page · SSE</text>
+    <text x="668" y="290">WebRTC :8556</text>
+    <text x="490" y="234" text-anchor="start">player socket (WS)</text>
   </g>
-  <rect x="20" y="40" width="180" height="220" rx="18" fill="#d08a4a"/>
-  <rect x="360" y="40" width="240" height="80" rx="18" fill="#8fe388"/>
-  <rect x="360" y="180" width="240" height="80" rx="18" fill="#8fe388"/>
-  <rect x="740" y="40" width="140" height="220" rx="18" fill="#b99ad0"/>
-  <rect x="540" y="290" width="340" height="56" rx="18" fill="#9aa4b2" stroke="#8b949e" stroke-width="2" stroke-dasharray="6 5"/>
+  <rect x="360" y="8" width="240" height="56" rx="18" fill="#8fe388"/>
+  <rect x="20" y="120" width="180" height="220" rx="18" fill="#d08a4a"/>
+  <rect x="360" y="120" width="240" height="80" rx="18" fill="#8fe388"/>
+  <rect x="360" y="260" width="240" height="80" rx="18" fill="#8fe388"/>
+  <rect x="740" y="120" width="140" height="220" rx="18" fill="#b99ad0"/>
+  <rect x="540" y="370" width="340" height="56" rx="18" fill="#9aa4b2" stroke="#8b949e" stroke-width="2" stroke-dasharray="6 5"/>
   <g fill="#000" text-anchor="middle">
-    <text x="110" y="144" font-size="18" font-weight="bold">Bambu Lab</text>
-    <text x="110" y="166" font-size="18" font-weight="bold">printer</text>
-    <text x="110" y="188" font-size="13">LAN access code</text>
-    <text x="480" y="74" font-size="18" font-weight="bold">printer_server.py</text>
-    <text x="480" y="96" font-size="13">:8109 · page, events, alerts</text>
-    <text x="480" y="214" font-size="18" font-weight="bold">go2rtc</text>
-    <text x="480" y="236" font-size="13">API on loopback :1985</text>
-    <text x="810" y="144" font-size="18" font-weight="bold">Browser</text>
-    <text x="810" y="166" font-size="13">printer.html</text>
-    <text x="710" y="314" font-size="14" font-weight="bold">Optional, fetched by the page</text>
-    <text x="710" y="333" font-size="13">plan / toolpath service · Prometheus</text>
+    <text x="480" y="32" font-size="16" font-weight="bold">studio_upload.py</text>
+    <text x="480" y="52" font-size="13">beside Bambu Studio</text>
+    <text x="110" y="224" font-size="18" font-weight="bold">Bambu Lab</text>
+    <text x="110" y="246" font-size="18" font-weight="bold">printer</text>
+    <text x="110" y="268" font-size="13">LAN access code</text>
+    <text x="480" y="154" font-size="18" font-weight="bold">printer_server.py</text>
+    <text x="480" y="176" font-size="13">:8109 · page, events, job files</text>
+    <text x="480" y="294" font-size="18" font-weight="bold">go2rtc</text>
+    <text x="480" y="316" font-size="13">API on loopback :1985</text>
+    <text x="810" y="224" font-size="18" font-weight="bold">Browser</text>
+    <text x="810" y="246" font-size="13">printer.html</text>
+    <text x="710" y="394" font-size="14" font-weight="bold">Optional, fetched by the page</text>
+    <text x="710" y="413" font-size="13">Prometheus · your own plan / toolpath</text>
   </g>
 </svg>

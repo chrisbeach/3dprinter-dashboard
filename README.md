@@ -8,9 +8,9 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 
 - Live chamber camera, relayed through [go2rtc](https://github.com/AlexxIT/go2rtc) (WebRTC, with MSE as the fallback)
 - The job: name, percent, layer, time remaining and finish time
-- A progress bar that becomes a heat map of the job's layers (optional plan service)
-- The job's slicer settings: preset, layer height, walls, infill, supports, filament weight (optional plan service)
-- A g-code "hologram" of the job's walls over the camera picture (optional toolpath service)
+- A progress bar that becomes a heat map of the job's layers (needs the Studio uploader)
+- The job's slicer settings: preset, layer height, walls, infill, supports, filament weight (needs the Studio uploader)
+- A g-code "hologram" of the job's walls over the camera picture (needs the Studio uploader)
 - Nozzle, bed and chamber heaters with two hours of history; fans; AMS spools with colour, humidity and what's left
 - Faults in Bambu's own words, worst first
 - Time until the plate has cooled enough to take the part off
@@ -48,6 +48,12 @@ To run both services all the time, use one of these:
 
 For fault descriptions, run [`server/update_hms.py`](server/update_hms.py) once (see Troubleshooting).
 
+For the hologram, the heat map and the slicer settings, run the Studio uploader on the computer that runs Bambu Studio (see [The Studio uploader](#the-studio-uploader)):
+
+```sh
+python3 studio/studio_upload.py --dashboard http://<dashboard host>:8109 --token <PRINTER_WRITE_TOKEN>
+```
+
 ![How the parts connect](docs/architecture.svg)
 
 ## Configuration
@@ -62,13 +68,13 @@ Settings come from environment variables, then from `.env` at the repository roo
 | `PRINTER_SERIAL` | learnt | The printer's serial. When empty it is learnt from the first report |
 | `PRINTER_LISTEN` | `0.0.0.0:8109` | Where the service listens (`--listen` overrides) |
 | `PRINTER_WEB_DIR` | `web/` | Directory served at `/` |
-| `PRINTER_DATA_DIR` | `~/.local/share/3dprinter-dashboard` | go2rtc's generated stream file |
+| `PRINTER_DATA_DIR` | `~/.local/share/3dprinter-dashboard` | go2rtc's generated stream file, and the uploaded job files (`jobs/`) |
 | `PRINTER_FAULT_TEXTS` | `server/hms_en.json` | Fault descriptions written by `update_hms.py` |
 | `PRINTER_GO2RTC_WS` | `http://127.0.0.1:1985/api/ws?src=printer` | go2rtc's player socket, relayed at `/printer/video` |
-| `PRINTER_WRITE_TOKEN` | | When set, `PUT /printer/alert` needs `Authorization: Bearer <token>` |
+| `PRINTER_WRITE_TOKEN` | | When set, `PUT /printer/alert` and `PUT /printer/job` need `Authorization: Bearer <token>` |
 | `PRINTER_NAME` | `BAMBU LAB` | Name shown over the printer's status |
-| `PRINTER_PLAN_URL` | | Plan service (heat-map bar and slicer settings) |
-| `PRINTER_TOOLPATH_URL` | | Toolpath service (the camera hologram) |
+| `PRINTER_PLAN_URL` | built in | Another plan service (heat-map bar and slicer settings) instead of this one's |
+| `PRINTER_TOOLPATH_URL` | built in | Another toolpath service (the camera hologram) instead of this one's |
 | `PRINTER_POWER_PROMETHEUS` | | Prometheus base URL for the power figure. Needs `PRINTER_POWER_QUERY` too |
 | `PRINTER_POWER_QUERY` | | PromQL whose first sample is the printer's power |
 | `PRINTER_POWER_AGE_QUERY` | | PromQL for the reading's age in seconds |
@@ -76,11 +82,38 @@ Settings come from environment variables, then from `.env` at the repository roo
 | `PRINTER_POWER_UNIT` | `WATTS` | The power gauge's unit |
 | `PRINTER_ENV_FILE` | `.env` | Read this file instead of `.env` |
 
+## The Studio uploader
+
+The hologram, the heat map and the slicer settings come from the sliced file Bambu Studio sends the printer. The printer
+does not report that file over MQTT, so [`studio/studio_upload.py`](studio/studio_upload.py) sends the dashboard a
+copy. Run it on the computer that runs Bambu Studio. It needs Python 3.8 or later and nothing else.
+
+When you press *Print plate*, Studio writes the sliced plate it sends, `Metadata/.<n>.<m>.3mf`, in the project's folder
+under its temp directory (`bamboo_model/`). The uploader watches for those files and `PUT`s each new one to
+`/printer/job`. The service keeps the newest 20. When the printer starts a job, the job claims the newest upload of the
+last 6 hours that has the same number of layers, and keeps it through restarts and reprints. Until a job has a file,
+the page leaves those features out.
+
+```sh
+python3 studio/studio_upload.py --dashboard http://<dashboard host>:8109 --token <PRINTER_WRITE_TOKEN>
+```
+
+The options can also be set as environment variables: `PRINTER_DASHBOARD_URL`, `PRINTER_WRITE_TOKEN` and `STUDIO_TMP`
+(Studio's `bamboo_model` folder, if it is not found). To run it whenever you are logged in on Linux, use the systemd
+user unit [`studio/studio-upload.service`](studio/studio-upload.service).
+
+- **Tested with the Bambu Studio Flatpak on Linux.** The uploader also looks in `$TMPDIR` (macOS), `%TEMP%` (Windows)
+  and `/tmp`, but those have not been tested.
+- Jobs started from Bambu Handy, from another computer or from the printer's SD card have no upload, so they get no
+  hologram, heat map or settings.
+- The sent file cannot say whether the preset had unsaved changes, or which settings an object overrides. The built-in
+  plan answers `edited: null` and `objects: {}`.
+
 ## Optional extensions
 
-Each extension is off until configured. Without it, the page leaves that feature out. The page fetches the plan, toolpath and Prometheus URLs **itself**, so the browser must be able to reach them, and they must allow CORS from the page's origin. `printing` is 1 while that job is on the printer. The answer's `job` must equal the `job` asked for, or the page ignores the answer.
+Each extension is off until configured. Without it, the page leaves that feature out. The plan and toolpath are built in (see [The Studio uploader](#the-studio-uploader)); `PRINTER_PLAN_URL` and `PRINTER_TOOLPATH_URL` replace them with your own services. The page fetches the plan, toolpath and Prometheus URLs **itself**, so the browser must be able to reach them, and they must allow CORS from the page's origin. `printing` is 1 while that job is on the printer. The answer's `job` must equal the `job` asked for, or the page ignores the answer.
 
-**Plan service** (`PRINTER_PLAN_URL`): turns the progress bar into a heat map of the layers and lists the job's slicer settings. `starts[i]` is when layer i+1 starts, in minutes from the job's start, and the last entry is the job's end. `first` is the printer's countdown at the start. `slowness` runs from 0 (quick) to 1 (slow) for each layer. Either field may be `null`.
+**Plan service** (built in, or `PRINTER_PLAN_URL`): turns the progress bar into a heat map of the layers and lists the job's slicer settings. `starts[i]` is when layer i+1 starts, in minutes from the job's start, and the last entry is the job's end. `first` is the printer's countdown at the start. `slowness` runs from 0 (quick) to 1 (slow) for each layer. Either field may be `null`.
 
 ```text
 GET <PRINTER_PLAN_URL>?job=<the printer's job name>&printing=0|1
@@ -90,7 +123,7 @@ GET <PRINTER_PLAN_URL>?job=<the printer's job name>&printing=0|1
               "layer": 0.16, "walls": 3, "infill": 15, "pattern": "gyroid", "support": "tree(auto)", "weight": 94.4}}
 ```
 
-**Toolpath service** (`PRINTER_TOOLPATH_URL`): the job's outer walls from its sliced g-code, drawn over the camera. Coordinates are the g-code's plate coordinates. Loops are flat `[x, y, x, y, …]` lists in 1/`quantum` mm. `layers` holds each layer's top z in mm. The answer's `toolpath` may be `null`.
+**Toolpath service** (built in, or `PRINTER_TOOLPATH_URL`): the job's outer walls from its sliced g-code, drawn over the camera. Coordinates are the g-code's plate coordinates. Loops are flat `[x, y, x, y, …]` lists in 1/`quantum` mm. `layers` holds each layer's top z in mm. The answer's `toolpath` may be `null`.
 
 ```text
 GET <PRINTER_TOOLPATH_URL>?job=<the printer's job name>&printing=0|1
@@ -101,7 +134,7 @@ GET <PRINTER_TOOLPATH_URL>?job=<the printer's job name>&printing=0|1
 
 **Power from Prometheus** (`PRINTER_POWER_*`): the page runs `GET <prometheus>/api/v1/query?query=<PRINTER_POWER_QUERY>` every minute and shows the first sample. The gauge shows a dash if the reading is more than 5 minutes old (by the age query, if one is set) or Prometheus hasn't answered for 5 minutes.
 
-**Write token** (`PRINTER_WRITE_TOKEN`): protects `PUT /printer/alert`. Without it, anyone who can reach the service can put up an alert.
+**Write token** (`PRINTER_WRITE_TOKEN`): protects `PUT /printer/alert` and `PUT /printer/job`. Without it, anyone who can reach the service can put up an alert or upload a job file.
 
 ```sh
 curl -X PUT -H "Authorization: Bearer $PRINTER_WRITE_TOKEN" -d '{"text": "Wrong filament loaded", "minutes": 30}' http://<host>:8109/printer/alert
@@ -123,6 +156,9 @@ frame.contentWindow.postMessage({ dashboard: 'wake' }, '*');   // replays the po
 | `GET /printer/events` | Server-Sent Events. `state` arrives on each report (about 1 per second) and at least every 5 s. `history` (2 h of heater readings) arrives on connect and every minute |
 | `GET /printer/state` | The current `state`, once |
 | `PUT /printer/alert` | `{"text", "minutes"}`: a message on the page (60 minutes by default). An empty text clears it |
+| `PUT /printer/job` | A sliced `.gcode.3mf` as Studio sent it (the Studio uploader), up to 256 MiB. Answers `{file, layers}` |
+| `GET /printer/plan` | `?job=<name>&printing=0\|1`: that job's `{job, printing, plan, settings}` from its file |
+| `GET /printer/toolpath` | `?job=<name>&printing=0\|1`: that job's `{job, printing, toolpath}` from its file |
 | `WS /printer/video` | go2rtc's player socket, relayed. go2rtc's own API stays on loopback |
 | `GET /healthz` | `{mqtt, online, pages}` |
 

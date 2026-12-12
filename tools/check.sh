@@ -23,4 +23,5 @@ python3 ../tools/textaudit.py "${urls[@]}" --under 17.4 --fail --port "$SHOT_POR
 echo "type floor OK"
 for t in ../tools/test_*.mjs; do node "$t" > /dev/null || { echo "FAILED: $t"; exit 1; }; echo "unit OK: $(basename "$t")"; done
 (cd ../server && py=python3 && { [ ! -x .venv/bin/python ] || py=.venv/bin/python; } && "$py" -B -m unittest -q test_*.py)
+(cd ../studio && python3 -B -m unittest -q test_*.py)
 echo "ALL CHECKS PASSED"

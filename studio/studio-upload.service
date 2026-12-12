@@ -1,0 +1,18 @@
+# systemd user unit for the Studio uploader, on the computer that runs Bambu Studio. Edit the path, the dashboard's
+# address and the token, then:
+#   cp studio/studio-upload.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now studio-upload
+# It runs while you are logged in, which is when Studio runs.
+[Unit]
+Description=Send the 3dprinter-dashboard each job Bambu Studio sends the printer
+
+[Service]
+ExecStart=/usr/bin/python3 %h/3dprinter-dashboard/studio/studio_upload.py
+Environment=PYTHONUNBUFFERED=1
+Environment=PRINTER_DASHBOARD_URL=http://dashboard.local:8109
+Environment=PRINTER_WRITE_TOKEN=
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
