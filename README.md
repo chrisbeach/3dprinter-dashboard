@@ -18,9 +18,9 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 - Read-only: the only message it sends the printer is a request for a full status report
 - A power-on animation, and a standby/wake API for wall screens that frame several pages
 
-| Fault | No optional extensions |
-|---|---|
-| ![A fault pause](docs/screenshots/fault.png) | ![The page without a plan service, toolpath or power](docs/screenshots/no-extensions.png) |
+| Fault | 
+|---|
+| ![A fault pause](docs/screenshots/fault.png) | 
 
 ## Requirements
 
