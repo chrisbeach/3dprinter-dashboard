@@ -1,0 +1,12 @@
+# systemd user unit for go2rtc, the chamber camera's relay. See 3dprinter-dashboard.service for installing it.
+[Unit]
+Description=3dprinter-dashboard: go2rtc for the chamber camera
+
+[Service]
+WorkingDirectory=%h/3dprinter-dashboard/server
+ExecStart=%h/3dprinter-dashboard/server/run-go2rtc.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

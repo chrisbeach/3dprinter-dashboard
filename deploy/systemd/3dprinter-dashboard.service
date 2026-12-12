@@ -1,0 +1,17 @@
+# systemd user unit for the 3dprinter-dashboard service. Edit the paths if the checkout is not ~/3dprinter-dashboard, then:
+#   cp deploy/systemd/*.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now 3dprinter-dashboard printer-go2rtc
+#   loginctl enable-linger "$USER"    # keep them running while you are logged out
+# Settings come from the checkout's .env (or Environment= lines here).
+[Unit]
+Description=3dprinter-dashboard: Bambu Lab printer state and page
+
+[Service]
+WorkingDirectory=%h/3dprinter-dashboard/server
+ExecStart=%h/3dprinter-dashboard/server/.venv/bin/python printer_server.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

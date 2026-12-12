@@ -1,0 +1,13 @@
+# go2rtc for the chamber camera (RTSPS, H.264) → WebRTC, with MSE as the fallback; the video is passed through. It
+# pulls the camera only while a page is playing it.
+#
+# The API listens on loopback only: it can change streams, so it must not face the network. The page reaches the
+# player socket through printer_server.py (WS /printer/video). The stream itself is written by run-go2rtc.sh.
+api:
+  listen: "127.0.0.1:1985"
+rtsp:
+  listen: ""
+webrtc:
+  listen: ":8556"
+log:
+  level: info

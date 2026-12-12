@@ -1,0 +1,7 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+server/hms_en.json
+server/bin/go2rtc
+node_modules/

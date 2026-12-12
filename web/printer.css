@@ -1,0 +1,189 @@
+/* ---- The Printer page (printer.html; printer.js / printer-screen.js): the frame of every page with no ledger — the
+   view takes the width: the chamber camera at its own 14:9 on the left with the gauges under it, the job and the AMS
+   in a column under the title. ---- */
+#dashboard.printer { --ledger: 0px; --group: var(--accent); } /* --accent: printer.js ACCENT, set by boot.js bootPage */
+
+#printer { position: absolute; left: 28px; right: 28px; top: 20px; bottom: 22px; z-index: 3; --side: 580px; --camw: 1150px; }
+
+/* the camera: 1680x1080 from the printer, shown whole */
+#printer .cam { position: absolute; left: 0; top: 0; width: var(--camw); aspect-ratio: 14 / 9; background: #07070b; overflow: hidden;
+  box-shadow: inset 0 0 0 2px var(--rule); }
+#printer .cam-picture { position: absolute; left: 0; right: 0; top: 0; aspect-ratio: 14 / 9; } /* moved down by printer-screen.js while the job's walls reach above the plate */
+/* while it is moved down (.shifted) the box runs to the foot of the page, so little of the picture is cut off, and the
+   gauges go to its corners, each group on a backing of its own: the heaters bottom left, the fans top right, the power
+   gauge bottom right, its label top left. While a fault's caption runs across the foot (and the label is hidden) the
+   heaters go top left and the power gauge under the fans. */
+#printer.shifted .cam { aspect-ratio: auto; bottom: 0; }
+#printer.shifted .gauges { z-index: 3; top: 2px; left: 2px; bottom: 2px; width: calc(var(--camw) - 4px); pointer-events: none;
+  grid-template-columns: repeat(3, auto) 1fr auto; grid-template-rows: auto auto 1fr auto; column-gap: 0; align-items: start; }
+#printer.shifted .gauge { padding: 14px 22px 16px; background: rgb(7 7 11 / 0.62); }
+#printer.shifted .cam-label { top: 14px; bottom: auto; }
+#printer.shifted :is(.gauge.nozzle, .gauge.bed, .gauge.chamber, .gauge.power) { align-self: end; } /* the foot row, flush with the box's foot */
+#printer.shifted .cam.faulted ~ .gauges .gauge { align-self: start; }
+#printer.shifted .gauge.nozzle { grid-area: 4 / 1; padding-left: 26px; padding-bottom: 20px; }
+#printer.shifted .gauge.bed { grid-area: 4 / 2; padding-bottom: 20px; }
+#printer.shifted .gauge.chamber { grid-area: 4 / 3; padding-bottom: 20px; border-top-right-radius: 28px; }
+#printer.shifted .cam.faulted ~ .gauges .gauge.nozzle { grid-area: 1 / 1; }
+#printer.shifted .cam.faulted ~ .gauges .gauge.bed { grid-area: 1 / 2; }
+#printer.shifted .cam.faulted ~ .gauges .gauge.chamber { grid-area: 1 / 3; border-radius: 0 0 28px 0; }
+#printer.shifted :is(.gauge.nozzle, .gauge.bed, .gauge.chamber) { min-width: 200px; }
+#printer.shifted .gauge.fans { grid-area: 1 / 5; padding-right: 26px; border-bottom-left-radius: 28px; }
+#printer.shifted .gauge.power { grid-area: 4 / 5; padding-right: 26px; padding-bottom: 20px; border-top-left-radius: 28px; }
+#printer.shifted .cam.faulted ~ .gauges .gauge.power { grid-area: 2 / 5; border-radius: 0 0 0 28px; padding-top: 0; }
+#printer.shifted .cam.faulted ~ .gauges .gauge.fans { border-bottom-left-radius: 0; }
+#printer.shifted .gauge .trend { flex: none; height: 56px; }
+#printer .cam printer-stream, #printer .cam .still { display: block; width: 100%; height: 100%; }
+/* the job's walls over the picture (printer-overlay.js): the whole box, as the walls still to come may stand above the
+   moved picture */
+#printer .cam canvas.overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; display: none; }
+#printer .cam.overlaid canvas.overlay { display: block; }
+#printer .cam video { display: block; width: 100%; height: 100%; object-fit: cover; background: #000; }
+#printer .cam-label { position: absolute; z-index: 2; left: 22px; bottom: 14px; font-size: var(--fs-title); letter-spacing: 0.05em; color: var(--accent);
+  text-shadow: 0 0 3px #000, 0 0 6px #000, 0 0 10px #000; }
+#printer .cam-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+  font-size: var(--fs-name); letter-spacing: 0.06em; color: var(--salmon); z-index: 1; }
+#printer .cam-status:empty { display: none; }
+/* the printer's faults in Bambu's words (printer-screen.js drawFaults): a caption across the foot of the picture, over a
+   shade so it reads on any frame — each fault behind a bar in its level's colour, its severity and code over the text */
+#printer .cam-faults { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: none; flex-direction: column; gap: 14px;
+  padding: 52px 26px 18px; background: linear-gradient(to bottom, #00000000, #000000d8 48px); }
+#printer .cam.faulted .cam-faults { display: flex; }
+#printer .cam.faulted .cam-label { display: none; }
+#printer .cam-faults .fault { --c: var(--amber); display: grid; grid-template-columns: 12px 1fr; column-gap: 18px; }
+#printer .cam-faults .fault[data-level="alarm"] { --c: var(--red); }
+#printer .cam-faults .fault[data-level="info"] { --c: var(--lavtext); }
+#printer .cam-faults .fault::before { content: ''; grid-row: 1 / span 2; border-radius: 6px; background: var(--c); }
+#printer .cam-faults .head { font-size: var(--fs-title); line-height: 28px; letter-spacing: 0.05em; color: var(--c); }
+#printer .cam-faults .text { font-size: var(--fs-delta); line-height: 34px; color: var(--pale); display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+#printer .cam-faults .more { font-size: var(--fs-title); line-height: 28px; letter-spacing: 0.05em; color: var(--lavtext); padding-left: 30px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the gauges: three heaters, the fans, the power draw (when configured) — label / figures / unit, a heater's two hours
+   under it */
+#printer .gauges { position: absolute; left: 0; bottom: 0; width: var(--camw); top: calc(var(--camw) * 9 / 14 + 22px);
+  display: grid; grid-template-columns: 1fr 1fr 1fr 1.35fr 1.15fr; column-gap: 30px; align-items: stretch; }
+#printer .gauges.no-power { grid-template-columns: 1fr 1fr 1fr 1.35fr; }
+#printer .gauge { display: flex; flex-direction: column; min-width: 0; }
+#printer .gauge > .label { font-size: var(--fs-small); line-height: 22px; color: var(--c); filter: brightness(0.8); letter-spacing: 0.05em; }
+#printer .gauge .figs { display: flex; align-items: baseline; gap: 20px; height: 62px; white-space: nowrap; }
+#printer .gauge .fig { display: flex; align-items: baseline; gap: 6px; }
+#printer .gauge .fig .value { font-size: 62px; line-height: 64px; color: var(--c); font-variant-numeric: tabular-nums; }
+#printer .gauge .fig.minor .value { font-size: var(--fs-stat); opacity: 0.8; }
+#printer .gauge .fig .tag { font-size: var(--fs-small); color: var(--lavtext); letter-spacing: 0.04em; }
+#printer .gauge .unit { font-size: var(--fs-small); line-height: 22px; margin-top: 6px; min-height: 22px; color: var(--lavtext); letter-spacing: 0.04em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#printer .gauge.heating .unit { color: var(--c); } /* still climbing to its target */
+#printer .gauge.stale .value { color: var(--salmon); }
+#printer .gauge .trend { display: block; width: 100%; flex: 1; min-height: 30px; margin-top: 6px; }
+#printer .gauge .trend polyline { fill: none; stroke: var(--c); stroke-width: 2; vector-effect: non-scaling-stroke; }
+#printer .gauge .trend polygon { fill: var(--c); opacity: 0.2; }
+
+/* the right column, under the stop title */
+#printer .side { position: absolute; right: 0; top: 112px; bottom: 0; width: var(--side); display: flex; flex-direction: column; }
+#printer .readout { min-width: 0; }
+#printer .readout > .label, #printer .ams > .label { font-size: var(--fs-small); line-height: 22px; color: var(--accent); filter: brightness(0.8); letter-spacing: 0.05em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#printer .readout .value { font-size: var(--fs-name); line-height: 40px; min-height: 40px; color: var(--pale); white-space: nowrap; font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; }
+#printer .readout .note { font-size: var(--fs-small); line-height: 22px; min-height: 22px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+
+/* the state: one word in its level's colour */
+#printer .status .value { font-size: 84px; line-height: 84px; color: var(--accent); letter-spacing: 0.01em; }
+#printer .status .note { font-size: var(--fs-title); line-height: 28px; min-height: 28px; }
+#printer .status[data-level="warn"] .value { color: var(--amber); }
+#printer .status[data-level="alarm"] .value { color: var(--red); animation: status-alarm 1s steps(2, jump-none) 30; } /* a minute of flashing, then steady: no standing animation on a kiosk */
+#printer .status[data-level="alarm"] .note { color: color-mix(in srgb, var(--red) 75%, #fff); }
+#printer .status[data-level="done"] .value { color: var(--pale); }
+#printer .status[data-level="idle"] .value { color: var(--lavtext); }
+#printer .status[data-level="stale"] .value { color: var(--salmon); }
+#printer .status[data-level="stale"] .note { color: var(--salmon); }
+
+/* the job's name right over its percentage, wrapping onto a second line if it must */
+#printer .job { margin-top: 8px; }
+#printer .job > .label, #printer .ams > .label { color: var(--lavtext); filter: none; }
+#printer .job .value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
+  font-size: 40px; line-height: 44px; min-height: 44px; }
+#printer .progress { margin-top: 10px; }
+
+/* progress: the percentage over a pill that fills */
+#printer .percent { display: flex; align-items: baseline; gap: 8px; color: var(--accent); line-height: 1; }
+#printer .percent .value { font-size: 150px; line-height: 132px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+#printer .percent .sign { font-size: var(--fs-figure); filter: brightness(0.8); }
+#printer .progress.none .percent { visibility: hidden; } /* no job: the empty track alone, the column's layout unmoved */
+#printer .bar-track { height: 32px; margin-top: 12px; border-radius: 16px; background: #1d1a28; overflow: hidden; }
+#printer .bar-fill { height: 100%; min-width: 0; background: var(--accent); border-radius: 16px 0 0 16px; transition: width 1s linear; }
+#printer[data-level="warn"] .bar-fill { background: var(--amber); }
+#printer[data-level="alarm"] .bar-fill { background: var(--red); }
+#printer[data-level="done"] .bar-fill { border-radius: 16px; }
+/* …or, when the job's plan is known, a heat map of its layers (printer-screen.js drawHeat; colours in printer.js HEAT):
+   the bar's length is the job's time, red where a layer is slow through amber to green where they fly by, what is
+   still to come veiled, a white line at now. Nothing here moves by itself: no standing animation on a kiosk. */
+#printer .bar-track .heat { display: none; width: 100%; height: 100%; }
+#printer .bar-track.heat .heat { display: block; }
+#printer .bar-track.heat .bar-fill { display: none; }
+#printer .progress.none .heat { display: none; }
+#printer .heat .spans { shape-rendering: crispEdges; }
+#printer .heat .rules { fill: #000; shape-rendering: crispEdges; }
+#printer .heat .num { font-size: var(--fs-body); text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+#printer .heat .num.probe { visibility: hidden; }
+#printer .heat .nums.done { fill: #14110f; }
+#printer .heat .nums.ahead { fill: var(--pale); opacity: 0.8; }
+#printer .heat .now .edge { fill: #000; transform: translateX(-2px); }
+#printer .heat .now .line { fill: #fff; }
+#printer .heat .now.none { display: none; }
+
+#printer .trio { display: grid; grid-template-columns: 1fr 1fr 1fr; column-gap: 24px; margin-top: 22px; }
+#printer .trio > .readout > .label { color: var(--lavtext); filter: none; }
+#printer .trio .value { font-size: var(--fs-stat); line-height: 46px; min-height: 46px; }
+/* the stage (what the printer is doing within a running job) in LAYER's note: in the accent, and free to run on under
+   REMAINING and FINISH, which never carry a note — CHECKING NOZZLE TEMPERATURE is wider than one column */
+#printer .layer .note.stage { color: var(--accent); overflow: visible; text-overflow: clip; }
+
+/* the settings it was sliced with (while a job prints, and once it has printed: #printer.titled — PRINTING / PRINTED
+   is the title, so the state's block gives way to them) and the printer's own: each a ruled heading over a row of
+   chips, the figure in pale and what it is small after it (printer-logic.js settingsChips, machineChips) */
+#printer .section { display: flex; align-items: baseline; gap: 12px; margin-top: 22px; white-space: nowrap; }
+#printer .section::after { content: ''; flex: 1; align-self: center; height: 2px; min-width: 24px; background: var(--accent); opacity: 0.35; }
+#printer .section .label { font-size: var(--fs-small); letter-spacing: 0.08em; color: var(--accent); }
+#printer .section .name { font-size: var(--fs-title); letter-spacing: 0.04em; color: var(--pale); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#printer .section .note { font-size: var(--fs-small); letter-spacing: 0.04em; color: var(--lavtext); }
+#printer .section .note:empty, #printer .section .name:empty { display: none; }
+#printer .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+#printer .chip { font-size: 23px; line-height: 40px; padding: 0 14px; border-radius: 20px; color: var(--pale); box-shadow: inset 0 0 0 2px #ffffff30;
+  white-space: nowrap; font-variant-numeric: tabular-nums; }
+#printer .chip small { font-size: var(--fs-small); letter-spacing: 0.04em; color: var(--lavtext); margin-left: 7px; }
+#printer .chip[data-level="ok"] { color: var(--accent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+#printer .chip[data-level="warn"] { color: var(--amber); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent); }
+#printer .chip[data-level="alarm"] { color: var(--red); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--red) 65%, transparent); }
+#printer .chip[data-level="alarm"] small { color: color-mix(in srgb, var(--red) 75%, #fff); }
+#printer .setup { display: none; }
+#printer.titled .setup:not(.unknown) { display: block; } /* nothing known of the job's settings: no section at all */
+#printer.titled .status { display: none; }
+#printer .ams { margin-top: auto; padding-top: 18px; }
+
+/* the AMS: a spool per slot — its number on its filament's colour, what it is, how much is left */
+#printer .trays { display: flex; gap: 14px; margin-top: 8px; min-height: 102px; }
+#printer .tray { flex: 1; min-width: 0; --spool: var(--grey); }
+#printer .tray .swatch { height: 46px; border-radius: 23px; background: var(--spool); color: var(--ink, #000); font-size: var(--fs-title); line-height: 46px;
+  text-align: right; padding-right: 18px; box-shadow: inset 0 0 0 2px #ffffff30; }
+#printer .tray .name { font-size: var(--fs-title); line-height: 28px; margin-top: 6px; color: var(--pale); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#printer .tray .remain { font-size: var(--fs-small); line-height: 22px; min-height: 22px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap; }
+#printer .tray.empty .swatch { background: none; box-shadow: inset 0 0 0 2px var(--grey); color: var(--greypale); }
+#printer .tray.empty .name { color: var(--greypale); }
+#printer .tray.active .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--accent); }
+#printer .tray.active .remain { color: var(--accent); }
+
+/* the printer isn't heard from: the figures are blanks, never the last good ones */
+#printer.offline :is(.readout:not(.status) .value, .percent, .gauge:not(.power) .value, .chip) { color: var(--grey); }
+
+/* Paused on a fault (the service's job.fault_pause: the printer stopped the job itself and waits for someone), or an
+   alert up (#dashboard.fault-pause, printer-screen.js): the elbow takes yellow and pulses until it is cleared. A standing
+   animation, but only while someone is wanted at the printer, and only of the elbow's opacity. Not while booting: the
+   boot's strike wins. */
+#dashboard.fault-pause .turn { background: var(--yellow); }
+#dashboard.fault-pause:not(.booting) .turn { animation: pulse 2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  #dashboard.fault-pause .turn { animation: none; }
+}

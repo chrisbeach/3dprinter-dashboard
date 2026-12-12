@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printer</title>
+<link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="printer.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="dashboard" class="printer booting">
+  <div id="top">
+    <div class="turn" id="turn-top"></div>
+    <div class="bar bar-top">
+      <span class="seg salmon w60"></span>
+      <span class="seg frame grow"></span>
+      <span class="seg tag frame"><span class="code" id="date"></span></span>
+      <span class="seg cap frame link" id="link"><span class="code" id="clock">--:--:--</span></span>
+    </div>
+  </div>
+
+  <div id="view">
+    <div id="stop-title">PRINTER</div>
+  </div>
+</div>
+<script type="module" src="printer-app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+3dprinter-dashboard
+Copyright 2026 Chris Beach
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software and fonts under their own licences:
+
+- three.js (web/vendor/three/): Copyright 2010-2026 three.js authors. MIT License, web/vendor/three/LICENSE.
+- video-rtc.js from go2rtc (web/vendor/go2rtc/): Copyright (c) 2022 Alexey Khit. MIT License,
+  web/vendor/go2rtc/LICENSE.
+- Antonio font (web/fonts/antonio.woff2): Copyright 2013 The Antonio Project Authors. SIL Open Font License 1.1,
+  web/fonts/OFL.txt.
+
+go2rtc itself (MIT, Copyright (c) 2022 Alexey Khit) is not included; server/bin/fetch-go2rtc.sh downloads it.
+
+3dprinter-dashboard is not affiliated with or endorsed by Bambu Lab.

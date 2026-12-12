@@ -1,0 +1,105 @@
+// The Printer screen's `?mock` feed (no service, no camera): `?printer=printing` (the default) | notice (printing, with
+// two of the printer's notices up) | alert (printing, with an alert from an external tool up) | paused (by hand) |
+// fault (paused by the printer over a fault) | failed | finish | idle | offline | silent. The same shape as the
+// service's events. Also the plan service's answers (plan, settings, toolpath) and a Prometheus that
+// answers the power figure (config.js MOCK_CONFIG).
+
+const tray = (slot, material, name, colour, remain) => ({ slot, empty: false, material, name, colour, remain });
+
+const JOB = 'enclosure_lid_v3.gcode.3mf';
+// The mock job's plan, as the plan service would answer (printer.js PLAN): 5 minutes of getting ready, three solid
+// floor layers of 6 minutes, 116 quick ones, then the part widens — and four solid layers near the top. Layer 120
+// starts 69.4 minutes in, where the mock's printing job is (95 of its 164 minutes left).
+const PLAN = (() => {
+  const starts = [5], slowness = [];
+  for (let n = 1; n <= 286; n++) {
+    const [minutes, slow] = n <= 3 ? [6, 1] : n < 120 ? [0.4, 0] : n >= 240 && n < 244 ? [3, 0.8] : [0.512, 0.1];
+    starts.push(Math.round((starts.at(-1) + minutes) * 1000) / 1000);
+    slowness.push(slow);
+  }
+  return { job: JOB, first: starts.at(-1) - 0.5, starts, slowness };
+})();
+
+// …and its settings, as the plan service would answer them with the plan (printer.js SETTINGS).
+const SETTINGS = { job: JOB, preset: 'PETG Case 0.16mm v13', edited: false, objects: { seam_slope_min_length: ['14'] }, layer: 0.16, walls: 3,
+  infill: 15, pattern: 'gyroid', support: null, weight: 94.43 };
+
+// the faults each kind raises, with Bambu's words for them as the service sends them; the failed job's first code is
+// one the list doesn't know
+const FAULTS = {
+  notice: { '0700-2500-0002-0001': 'AMS A uses printer power for drying during loading/printing. For better drying performance, please connect a power adapter.',
+    '0300-9600-0003-0001': 'Front door open. Please stay safe while printing. Adjust door behavior in Settings > Print Options.' },
+  paused: { '0700-2100-0002-0001': 'AMS A Slot 2 filament has run out. Please insert a new filament.' },
+  // the H2S pausing itself: its AI monitoring saw purged filament piling up in the chute
+  fault: { '0C00-0300-0003-0006': 'Purged filament may have piled up in the waste chute. Please check and clean the chute.',
+    '0300-800A': 'A Filament pile-up was detected by AI Print Monitoring. Please clean filament from the waste chute.' },
+  failed: { '0300-1200-0002-0001': null,
+    '0300-0900-0002-0001': 'The extrusion motor is overloaded. The extruder may be clogged or the filament may be stuck in the tool head.' },
+};
+
+/** → {state, history, plan, settings} at `now` (unix s); state null = a service never heard from. */
+export function mockPrinter(kind, now) {
+  if (kind === 'silent') return { state: null, history: null, plan: null, settings: null };
+  const faults = FAULTS[kind] ?? {};
+  const alert = kind === 'alert' ? 'bracket_v2 is printing, but bracket_v3 replaced it (bracket_v3.gcode.3mf). Cancel it if that was not meant.' : null;
+  if (kind === 'notice' || kind === 'alert') kind = 'printing';
+  const faultPause = kind === 'fault'; // as the printer reported that one: PAUSE, the job's error raised, no stage
+  if (faultPause) kind = 'paused';
+  const printing = ['printing', 'paused'].includes(kind);
+  const hot = printing || kind === 'failed';
+  const state = {
+    online: kind !== 'offline', mqtt: kind !== 'offline', at: now, printing,
+    job: {
+      state: { printing: 'RUNNING', paused: 'PAUSE', failed: 'FAILED', finish: 'FINISH', idle: 'IDLE', offline: 'IDLE' }[kind] ?? 'RUNNING',
+      name: kind === 'idle' ? '' : JOB, system: false, percent: { printing: 42, paused: 42, failed: 67, finish: 100 }[kind] ?? 0,
+      layer: printing ? 120 : kind === 'failed' ? 191 : 0, layers: kind === 'idle' ? null : 286, remaining: printing ? 95 : 0,
+      stage: kind === 'paused' && !faultPause ? 16 : printing ? 0 : -1, speed: 2, fault_pause: faultPause,
+    },
+    temps: {
+      nozzle: { now: hot ? 249.4 : 38, target: printing ? 250 : 0 }, bed: { now: hot ? 80 : 44, target: printing ? 80 : 0 },
+      chamber: { now: hot ? 48 : 34, target: printing ? 55 : 0 },
+    },
+    fans: { part: printing ? 80 : 0, aux: printing ? 30 : 0, chamber: 0 },
+    ams: {
+      active: printing ? 1 : null,
+      units: [{ id: 0, humidity: 18, temp: 31.5, drying: false, dry_minutes: 0, trays: [
+        tray(0, 'PLA', 'PLA Matte', '#f4f1e8', 80), tray(1, 'PETG', 'PETG Basic', '#2f6fd0', 64), tray(2, 'ASA', 'ASA', '#30343b', null), { slot: 3, empty: true }] }],
+      external: { slot: 254, empty: true },
+    },
+    nozzle: { diameter: 0.4, type: 'HS01' }, wifi: -38,
+    faults: Object.keys(faults),
+    fault_text: Object.fromEntries(Object.entries(faults).filter(([, text]) => text)),
+    alert,
+  };
+  // two hours at the service's 10 s step: a warm-up 70 minutes ago, then holding
+  const samples = [];
+  for (let t = now - 7200; t <= now; t += 60) {
+    const k = hot ? Math.min(1, Math.max(0, (t - (now - 4200)) / 300)) : 0, wobble = Math.sin(t / 240);
+    samples.push([t, 38 + k * 211 + wobble * (k ? 1.5 : 0), 44 + k * 36, 34 + Math.min(1, Math.max(0, (t - (now - 4200)) / 2400)) * (hot ? 14 : 0)]);
+  }
+  if (kind === 'finish') { // the plate cooling for 15 minutes, Newton's way from 80 °C towards 21: 30 °C is about 15 minutes off
+    for (const row of samples) if (row[0] >= now - 900) row[2] = 21 + 59 * Math.exp(-0.001047 * (row[0] - (now - 900)));
+    for (const row of samples) if (row[0] < now - 900) row[2] = 80;
+  }
+  return { state, history: { step: 60, series: ['nozzle', 'bed', 'chamber'], samples }, plan: PLAN, settings: SETTINGS };
+}
+
+/** The mock job's walls, as the plan service would answer (printer.js OVERLAY): a 90 × 60 mm tray with rounded
+ *  corners standing 57.2 mm tall in the middle of the plate, its 286 layers of 0.2 mm in bands of four. */
+export function mockToolpath() {
+  const q = 100, layers = Array.from({ length: 286 }, (_, i) => Math.round((i + 1) * 0.2 * 1000) / 1000);
+  const loop = [], [x0, y0, x1, y1, rad] = [125, 130, 215, 190, 8];
+  for (const [cx, cy, a0] of [[x1 - rad, y0 + rad, -90], [x1 - rad, y1 - rad, 0], [x0 + rad, y1 - rad, 90], [x0 + rad, y0 + rad, 180]]) {
+    for (let a = a0; a <= a0 + 90; a += 15) loop.push(Math.round((cx + rad * Math.cos((a * Math.PI) / 180)) * q), Math.round((cy + rad * Math.sin((a * Math.PI) / 180)) * q));
+  }
+  loop.push(loop[0], loop[1]);
+  const bands = [];
+  for (let i = 0; i < layers.length; i += 4) bands.push({ z0: i ? layers[i - 1] : 0, z1: layers[Math.min(i + 3, layers.length - 1)], loops: [loop] });
+  return { layers, bounds: [x0, y0, 0, x1, y1, layers.at(-1)], quantum: q, bands };
+}
+
+/** A Prometheus for the power figure (config.js `power`): a steady 10 W, its age query 20 s. */
+export class MockPrometheus {
+  constructor(power) { this.power = power; }
+  async query(promql) { return promql === this.power.ageQuery ? 20 : 10; }
+}

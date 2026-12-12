@@ -1,0 +1,129 @@
+@font-face {
+  font-family: 'Antonio';
+  font-weight: 100 900;
+  font-style: normal;
+  src: url(fonts/antonio.woff2) format('woff2');
+}
+
+/* The frame is thick bars with pill end-caps and black cut gaps; labels are black on colour; numbers are the
+   same condensed face, straight on black. */
+:root {
+  --yellow: #f2c14e;
+  --gold: #f5c242;
+  --lav: #b994c9;
+  --salmon: #e07a6a;
+  --lavtext: #cfa6e3;
+  --pale: #f6e3c5;
+  --grey: #55556a;
+  --greypale: #8a8aa0;
+  --amber: #ffaa33;
+  --red: #ff5544;
+  --rule: #3a3050;     /* hairlines and box edges */
+  --pad: 14px;
+  --gap: 5px;
+  /* the frame: the elbow's outer corner a modest round (about 1.4x the bar), its inner corner a tight one */
+  --ledger: 300px; --leg: 80px; --bar: 22px; --turnW: 236px; --turnH: 136px; --rin: 10px; --rout: 34px;
+  /* the type scale: one size per role. hero = the title · figure = a headline number · stat = a minor number ·
+     name = a value · delta = a long value · title = a panel title · body = chart labels · small = units and notes */
+  --fs-hero: 96px; --fs-figure: 50px; --fs-stat: 42px; --fs-name: 34px; --fs-delta: 28px; --fs-title: 22px; --fs-body: 19px; --fs-small: 18px;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; background: #000; color: var(--gold);
+  font-family: 'Antonio', 'Arial Narrow', sans-serif; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0; overflow: hidden; cursor: none;
+}
+
+/* the title, top right, in the frame's colour */
+#stop-title { position: absolute; right: 16px; top: 4px; z-index: 3; font-size: var(--fs-hero); color: var(--frame); line-height: 1; letter-spacing: 0.02em; transition: color 0.6s ease, opacity 0.6s ease; }
+
+/* ---- the frame: a fixed 1920x1080 design space, scaled to fit the window by kiosk.js fitDesign (letterboxed). The top
+   bar curves down into a leg of labelled blocks on the left; the view fills the rest. ---- */
+#dashboard {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; padding: var(--pad);
+  display: grid; grid-template-columns: var(--ledger) var(--leg) 1fr; grid-template-rows: var(--bar) 1fr;
+  padding-bottom: 0; /* the leg and the view run to the bottom edge */
+  column-gap: var(--gap); row-gap: var(--gap);
+  --group: var(--gold);
+  --frame: var(--group); /* what the bars, the elbow and the title paint */
+}
+#top { grid-column: 1 / 4; grid-row: 1; position: relative; }
+#vbar-printer { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; gap: var(--gap); margin: calc(var(--turnH) - var(--bar)) 0 0; }
+#view { grid-column: 3; grid-row: 2; position: relative; background: #000; overflow: hidden; }
+.vseg { position: relative; min-height: 0; width: 100%; }
+.vseg .vlabel { position: absolute; right: 8px; bottom: 6px; color: #000; font-size: var(--fs-small); letter-spacing: 0.05em; }
+/* the elbow: a bar that curves down into the leg */
+.turn {
+  position: absolute; left: calc(var(--ledger) + var(--gap)); width: var(--turnW); height: var(--turnH);
+  background: var(--frame); color: #000; transition: background 0.6s ease;
+}
+.turn::after { content: ''; position: absolute; left: var(--leg); right: -1px; background: #000; }
+#turn-top { top: 0; border-top-left-radius: var(--rout); }
+#turn-top::after { top: var(--bar); bottom: -1px; border-top-left-radius: var(--rin); }
+.bar { position: absolute; left: calc(var(--ledger) + var(--gap) + var(--turnW) + var(--gap)); right: 0; height: var(--bar); display: flex; gap: var(--gap); }
+.bar-top { top: 0; }
+.seg { display: block; height: 100%; position: relative; }
+.seg.frame { background: var(--frame); transition: background 0.6s ease; }
+.seg.salmon { background: var(--salmon); }
+.seg.w60 { width: 60px; flex: none; }
+.seg.grow { flex: 1; min-width: 24px; }
+.seg .code { position: absolute; right: 12px; top: 0; height: 100%; display: flex; align-items: center; color: #000; font-size: var(--fs-small); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.seg.cap { border-radius: 0 calc(var(--bar) / 2) calc(var(--bar) / 2) 0; padding: 0 20px 0 16px; }
+.seg.tag { padding: 0 16px; white-space: nowrap; flex: none; } /* a block sized to its code (the date) */
+:is(.seg.cap, .seg.tag) .code { position: static; height: 100%; font-size: var(--fs-small); }
+/* the clock in the end cap; LINK LOST there, blinking, while the power figure's Prometheus is out of reach */
+#link .code { font-size: var(--fs-title); font-variant-numeric: tabular-nums; letter-spacing: 0.03em; }
+.seg.link.down { background: var(--salmon); animation: blink 1.2s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0.35; } }
+@keyframes pulse { 50% { opacity: 0.55; } }
+
+/* ---- power-on (boot.js): plays once per page load off #dashboard.booting, which the HTML carries so nothing paints
+   half-lit. Every animation ends fully visible (fill: both), so if the script never drops the class the frame still
+   comes up. Order: the elbow strikes · the bar runs out from it · the leg drops in · a scan beam paints the view top to
+   bottom · the title and the panel swoop in. Kept last so it wins over any other animation while it runs.
+   The swoop: each piece fades up while it swings to face the viewer, hinged on whichever of its edges is nearest the
+   screen's edge — boot.js sets `--sx`/`--sy` (its centre on the screen, −1..1 left→right / top→bottom) and
+   `--ox`/`--oy` (the hinge) — and slides in from that edge, settling back from a little nearer the camera. ---- */
+@keyframes boot-strike {  /* a tube striking: flash, drop, catch, settle */
+  0% { opacity: 0; } 8% { opacity: 1; filter: brightness(1.9); } 18% { opacity: 0.1; filter: none; }
+  30% { opacity: 1; filter: brightness(1.5); } 42% { opacity: 0.35; filter: none; } 58%, 100% { opacity: 1; filter: none; }
+}
+@keyframes boot-swoop {
+  from { opacity: 0; transform: translate(calc(var(--sx, 0) * 90px), calc(var(--sy, 0) * 60px)) perspective(1400px) rotateX(calc(var(--sy, 0) * 28deg)) rotateY(calc(var(--sx, 0) * -28deg)) translateZ(140px); }
+  to   { opacity: 1; transform: translate(0, 0) perspective(1400px) rotateX(0deg) rotateY(0deg) translateZ(0); }
+}
+@keyframes boot-wipe-x { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes boot-drop { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes boot-glow { from { filter: brightness(2.2); } to { filter: none; } }
+@keyframes boot-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes boot-scan { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes boot-beam { from { top: 0; opacity: 1; } 90% { opacity: 1; } to { top: 100%; opacity: 0; } }
+
+#dashboard.booting .turn { animation: boot-strike 0.5s linear 0.15s both; }
+#dashboard.booting :is(#stop-title, [data-boot="panel"]) { transform-origin: var(--ox, center) var(--oy, center); }
+#dashboard.booting .bar { animation: boot-wipe-x 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) 0.45s both; }
+#dashboard.booting .bar .code { animation: boot-fade 0.3s ease-out 1.5s both; }
+#dashboard.booting .vseg {
+  transform-origin: top;
+  animation: boot-drop 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) calc(0.6s + var(--i, 0) * 0.12s) both,
+             boot-glow 0.5s ease-out calc(0.95s + var(--i, 0) * 0.12s) both;
+}
+#dashboard.booting #view { animation: boot-scan 0.9s cubic-bezier(0.45, 0, 0.55, 1) 1.1s both; }
+#dashboard.booting #view::after {  /* the beam rides the scan's leading edge, trailing a glow up the painted part */
+  content: ''; position: absolute; left: 0; right: 0; height: 3px; z-index: 20; pointer-events: none;
+  background: var(--pale); transform: translateY(-100%);
+  box-shadow: 0 0 10px 2px var(--frame), 0 -30px 60px -10px var(--frame);
+  animation: boot-beam 0.9s cubic-bezier(0.45, 0, 0.55, 1) 1.1s both;
+}
+#dashboard.booting #stop-title { animation: boot-swoop 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) 1.85s both; }
+#dashboard.booting [data-boot="panel"] { animation: boot-swoop 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) calc(2s + var(--i, 0) * 0.1s) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  #dashboard.booting *, #dashboard.booting, #dashboard.booting #view::after { animation: none !important; }
+}
+
+/* ---- standby (boot.js watchEmbed): a parent frame darkens the page; wake replays the power-on sequence. Opacity on
+   the root, so nothing a child animates shows through. ---- */
+#dashboard.standby { opacity: 0; transition: opacity 0.5s ease-out; }
+#dashboard.standby * { animation: none !important; }
