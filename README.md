@@ -2,9 +2,7 @@
 
 A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LAN connection, with a "hologram" of the final print overlaid on live video from the chamber.
 
-![The dashboard during a print](docs/screenshots/printing.png)
-
-*Mock mode, so the camera has no picture ("NO CAMERA IN MOCK"). On a real printer the chamber camera fills that panel, with the job's walls drawn over it.*
+![The power-on sequence](docs/screenshots/power-on.gif)
 
 ## Features
 
@@ -23,8 +21,6 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 | Fault | No optional extensions |
 |---|---|
 | ![A fault pause](docs/screenshots/fault.png) | ![The page without a plan service, toolpath or power](docs/screenshots/no-extensions.png) |
-
-![The power-on sequence](docs/screenshots/power-on.gif)
 
 ## Requirements
 
