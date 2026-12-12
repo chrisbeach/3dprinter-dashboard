@@ -3,7 +3,9 @@
    in a column under the title. ---- */
 #dashboard.printer { --ledger: 0px; --group: var(--accent); } /* --accent: printer.js ACCENT, set by boot.js bootPage */
 
-#printer { position: absolute; left: 28px; right: 28px; top: 20px; bottom: 22px; z-index: 3; --side: 580px; --camw: 1150px; }
+#printer { position: absolute; left: 28px; right: 28px; top: 20px; bottom: 22px; z-index: 3; --side: 580px; --camw: 1150px;
+  /* the panel's small text a size up from the frame's (dashboard.css), for legibility across the room */
+  --fs-small: 22px; --fs-body: 23px; --fs-title: 26px; }
 
 /* the camera: 1680x1080 from the printer, shown whole */
 #printer .cam { position: absolute; left: 0; top: 0; width: var(--camw); aspect-ratio: 14 / 9; background: #07070b; overflow: hidden;
@@ -53,10 +55,10 @@
 #printer .cam-faults .fault[data-level="alarm"] { --c: var(--red); }
 #printer .cam-faults .fault[data-level="info"] { --c: var(--lavtext); }
 #printer .cam-faults .fault::before { content: ''; grid-row: 1 / span 2; border-radius: 6px; background: var(--c); }
-#printer .cam-faults .head { font-size: var(--fs-title); line-height: 28px; letter-spacing: 0.05em; color: var(--c); }
+#printer .cam-faults .head { font-size: var(--fs-title); line-height: 32px; letter-spacing: 0.05em; color: var(--c); }
 #printer .cam-faults .text { font-size: var(--fs-delta); line-height: 34px; color: var(--pale); display: -webkit-box; -webkit-box-orient: vertical;
   -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-#printer .cam-faults .more { font-size: var(--fs-title); line-height: 28px; letter-spacing: 0.05em; color: var(--lavtext); padding-left: 30px;
+#printer .cam-faults .more { font-size: var(--fs-title); line-height: 32px; letter-spacing: 0.05em; color: var(--lavtext); padding-left: 30px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* the gauges: three heaters, the fans, the power draw (when configured) — label / figures / unit, a heater's two hours
@@ -65,13 +67,13 @@
   display: grid; grid-template-columns: 1fr 1fr 1fr 1.35fr 1.15fr; column-gap: 30px; align-items: stretch; }
 #printer .gauges.no-power { grid-template-columns: 1fr 1fr 1fr 1.35fr; }
 #printer .gauge { display: flex; flex-direction: column; min-width: 0; }
-#printer .gauge > .label { font-size: var(--fs-small); line-height: 22px; color: var(--c); filter: brightness(0.8); letter-spacing: 0.05em; }
+#printer .gauge > .label { font-size: var(--fs-small); line-height: 26px; color: var(--c); filter: brightness(0.8); letter-spacing: 0.05em; }
 #printer .gauge .figs { display: flex; align-items: baseline; gap: 20px; height: 62px; white-space: nowrap; }
 #printer .gauge .fig { display: flex; align-items: baseline; gap: 6px; }
 #printer .gauge .fig .value { font-size: 62px; line-height: 64px; color: var(--c); font-variant-numeric: tabular-nums; }
 #printer .gauge .fig.minor .value { font-size: var(--fs-stat); opacity: 0.8; }
 #printer .gauge .fig .tag { font-size: var(--fs-small); color: var(--lavtext); letter-spacing: 0.04em; }
-#printer .gauge .unit { font-size: var(--fs-small); line-height: 22px; margin-top: 6px; min-height: 22px; color: var(--lavtext); letter-spacing: 0.04em;
+#printer .gauge .unit { font-size: var(--fs-small); line-height: 26px; margin-top: 6px; min-height: 26px; color: var(--lavtext); letter-spacing: 0.04em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #printer .gauge.heating .unit { color: var(--c); } /* still climbing to its target */
 #printer .gauge.stale .value { color: var(--salmon); }
@@ -82,16 +84,16 @@
 /* the right column, under the stop title */
 #printer .side { position: absolute; right: 0; top: 112px; bottom: 0; width: var(--side); display: flex; flex-direction: column; }
 #printer .readout { min-width: 0; }
-#printer .readout > .label, #printer .ams > .label { font-size: var(--fs-small); line-height: 22px; color: var(--accent); filter: brightness(0.8); letter-spacing: 0.05em;
+#printer .readout > .label, #printer .ams > .label { font-size: var(--fs-small); line-height: 26px; color: var(--accent); filter: brightness(0.8); letter-spacing: 0.05em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #printer .readout .value { font-size: var(--fs-name); line-height: 40px; min-height: 40px; color: var(--pale); white-space: nowrap; font-variant-numeric: tabular-nums;
   overflow: hidden; text-overflow: ellipsis; }
-#printer .readout .note { font-size: var(--fs-small); line-height: 22px; min-height: 22px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap;
+#printer .readout .note { font-size: var(--fs-small); line-height: 26px; min-height: 26px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; }
 
 /* the state: one word in its level's colour */
 #printer .status .value { font-size: 84px; line-height: 84px; color: var(--accent); letter-spacing: 0.01em; }
-#printer .status .note { font-size: var(--fs-title); line-height: 28px; min-height: 28px; }
+#printer .status .note { font-size: var(--fs-title); line-height: 32px; min-height: 32px; }
 #printer .status[data-level="warn"] .value { color: var(--amber); }
 #printer .status[data-level="alarm"] .value { color: var(--red); animation: status-alarm 1s steps(2, jump-none) 30; } /* a minute of flashing, then steady: no standing animation on a kiosk */
 #printer .status[data-level="alarm"] .note { color: color-mix(in srgb, var(--red) 75%, #fff); }
@@ -154,10 +156,10 @@
 #printer .section .name { font-size: var(--fs-title); letter-spacing: 0.04em; color: var(--pale); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #printer .section .note { font-size: var(--fs-small); letter-spacing: 0.04em; color: var(--lavtext); }
 #printer .section .note:empty, #printer .section .name:empty { display: none; }
-#printer .chips { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
-#printer .chip { font-size: 26px; line-height: 48px; padding: 0 16px; border-radius: 24px; color: var(--pale); box-shadow: inset 0 0 0 2px #ffffff30;
+#printer .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+#printer .chip { font-size: 26px; line-height: 48px; padding: 0 13px; border-radius: 24px; color: var(--pale); box-shadow: inset 0 0 0 2px #ffffff30;
   white-space: nowrap; font-variant-numeric: tabular-nums; }
-#printer .chip small { font-size: var(--fs-body); letter-spacing: 0.04em; color: var(--lavtext); margin-left: 8px; }
+#printer .chip small { font-size: var(--fs-small); letter-spacing: 0.04em; color: var(--lavtext); margin-left: 7px; }
 #printer .chip[data-level="ok"] { color: var(--accent); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
 #printer .chip[data-level="warn"] { color: var(--amber); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--amber) 55%, transparent); }
 #printer .chip[data-level="alarm"] { color: var(--red); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--red) 65%, transparent); }
@@ -172,8 +174,8 @@
 #printer .tray { flex: 1; min-width: 0; --spool: var(--grey); }
 #printer .tray .swatch { height: 46px; border-radius: 23px; background: var(--spool); color: var(--ink, #000); font-size: var(--fs-title); line-height: 46px;
   text-align: right; padding-right: 18px; box-shadow: inset 0 0 0 2px #ffffff30; }
-#printer .tray .name { font-size: var(--fs-title); line-height: 28px; margin-top: 6px; color: var(--pale); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#printer .tray .remain { font-size: var(--fs-small); line-height: 22px; min-height: 22px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap; }
+#printer .tray .name { font-size: var(--fs-title); line-height: 32px; margin-top: 6px; color: var(--pale); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#printer .tray .remain { font-size: var(--fs-small); line-height: 26px; min-height: 26px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap; }
 #printer .tray.empty .swatch { background: none; box-shadow: inset 0 0 0 2px var(--grey); color: var(--greypale); }
 #printer .tray.empty .name { color: var(--greypale); }
 #printer .tray.active .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--accent); }
