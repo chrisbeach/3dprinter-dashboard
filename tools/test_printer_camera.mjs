@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Unit tests for web/printer-camera.js — plain node asserts:  node tools/test_printer_camera.mjs
 import assert from 'node:assert/strict';
-import { rotation, cameraPose, project, plateDrop, pictureShift, wallMesh } from '../web/printer-camera.js';
+import { rotation, cameraPose, project, plateDrop, jobBox, pictureView, wallMesh } from '../web/printer-camera.js';
 import { mockToolpath } from '../web/printer-mock.js';
 
 let n = 0;
@@ -45,19 +45,58 @@ test('plateDrop: the top of the layer being printed; none before the first or pa
   assert.equal(plateDrop(null, 1), null);
 });
 
-test('pictureShift: down until the job\'s top clears the margin, never up, capped; less as the plate drops', () => {
-  // looking level along +y from 100 mm in front of the plate at the nozzle's height: z up is the picture's up
-  const cam = { size: [1680, 1080], f: [500, 500], c: [840, 540], k: [0, 0, 0, 0], r: [Math.PI / 2, 0, 0], t: [0, 0, 0] };
-  const pose = cameraPose(cam);
+// looking level along +y from 100 mm in front of the plate at the nozzle's height: z up is the picture's up
+const level = { size: [1680, 1080], f: [500, 500], c: [840, 540], k: [0, 0, 0, 0], r: [Math.PI / 2, 0, 0], t: [0, 0, 0] };
+const levelPose = cameraPose(level);
+
+test('pictureView unzoomed: down until the job\'s top clears the margin, never up, capped; less as the plate drops', () => {
+  const cam = level, pose = levelPose;
   near(project(cam, pose, [0, 100, 10])[1], 540 - 500 * Math.atan(0.1), 1e-9, 'up is up'); // the fisheye's θd = θ with no k
   const tp = { bounds: [-10, 100, 0, 10, 120, 80] };
-  const cfg = { margin: 40, maxShift: 0.6 };
+  const cfg = { margin: 40, maxShift: 0.6, fill: 0.6, maxZoom: 1 };
   const tall = { bounds: [-10, 100, 0, 10, 120, 200] };
-  assert.equal(pictureShift(cam, pose, tall, 10, { margin: 40, maxShift: 0.02 }), 0.02 * 1080); // capped
-  const late = pictureShift(cam, pose, tp, 60, cfg);    // 20 mm up, 100 mm off: v = 540 − 500·atan 0.2 ≈ 441 → clear
-  assert.equal(late, 0);
-  const mid = pictureShift(cam, pose, tall, 10, cfg);   // the top 190 mm up, its nearest edge 100 mm off: v ≈ −3
-  near(mid, 40 - (540 - 500 * Math.atan(1.9)), 1e-9);
+  assert.deepEqual(pictureView(cam, pose, tall, 10, { ...cfg, maxShift: 0.02 }), { zoom: 1, x: 0, y: 0.02 * 1080 }); // capped
+  const late = pictureView(cam, pose, tp, 60, cfg);    // 20 mm up, 100 mm off: v = 540 − 500·atan 0.2 ≈ 441 → clear
+  assert.deepEqual(late, { zoom: 1, x: 0, y: 0 });
+  const mid = pictureView(cam, pose, tall, 10, cfg);   // the top 190 mm up, its nearest edge 100 mm off: v ≈ −3
+  near(mid.y, 40 - (540 - 500 * Math.atan(1.9)), 1e-9);
+});
+
+test('jobBox: the job\'s corners through the lens; none when it is all behind the camera', () => {
+  const [u0, v0, u1, v1] = jobBox(level, levelPose, { bounds: [-10, 100, 0, 10, 120, 20] }, 20); // the top at the eye's height
+  near(u0, 840 - 500 * Math.atan(0.1), 1e-9); near(u1, 840 + 500 * Math.atan(0.1), 1e-9); // widest at the near face
+  near(v0, 540, 1e-9); near(v1, 540 + 500 * Math.atan(0.2), 1e-9); // the foot 20 mm down, 100 mm off
+  assert.equal(jobBox(level, levelPose, { bounds: [-10, -120, 0, 10, -100, 20] }, 0), null);
+});
+
+test('pictureView zoomed: a small job fills `fill` of the box, centred, capped at maxZoom, the picture still covering the box', () => {
+  const cfg = { margin: 40, maxShift: 0.6, fill: 0.6, maxZoom: 3 };
+  const small = { bounds: [-40, 100, 0, 40, 140, 40] }, drop = 50; // 80 × 40 × 40 mm, its top 10 mm under the eye
+  const [u0, v0, u1, v1] = jobBox(level, levelPose, small, drop);
+  const view = pictureView(level, levelPose, small, drop, cfg);
+  near(view.zoom, Math.min(0.6 * 1680 / (u1 - u0), 0.6 * 1080 / (v1 - v0)), 1e-9);
+  assert.ok(view.zoom > 1 && view.zoom < 3);
+  const shown = (u, v) => [view.zoom * u + view.x, view.zoom * v + view.y];
+  const [cu, cv] = shown((u0 + u1) / 2, (v0 + v1) / 2);
+  near(cu, 840, 1e-9); near(cv, 540, 1e-9); // centred
+  const tiny = { bounds: [-1, 100, 0, 1, 102, 2] };
+  assert.equal(pictureView(level, levelPose, tiny, 12, cfg).zoom, 3); // capped: past it the camera's pixels only blur
+  // off to the side: the picture's edge stays at the box's edge rather than showing black beyond it
+  const side = { bounds: [-300, 100, 0, -250, 120, 20] };
+  const sv = pictureView(level, levelPose, side, drop, cfg);
+  assert.ok(sv.zoom > 1);
+  assert.equal(sv.x, 0);
+  const low = pictureView(level, levelPose, small, 140, cfg); // the plate far down: the foot of the picture at the box's foot
+  near(low.y, 1080 * (1 - low.zoom), 1e-9);
+});
+
+test('pictureView zoomed: a small job reaching above the picture is moved down, its top `margin` clear', () => {
+  const cfg = { margin: 40, maxShift: 0.6, fill: 0.6, maxZoom: 3 };
+  const narrowTall = { bounds: [-5, 100, 0, 5, 110, 250] }, drop = 5; // the top 245 mm up, 100 mm off: above the picture
+  const view = pictureView(level, levelPose, narrowTall, drop, cfg);
+  const [, v0] = jobBox(level, levelPose, narrowTall, drop);
+  assert.ok(v0 < 0 && view.y > 0 && view.zoom > 1);
+  near(view.zoom * v0 + view.y, 40, 1e-9);
 });
 
 test('wallMesh: a quad per edge per band, long edges split, facings square to the wall', () => {

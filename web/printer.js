@@ -36,14 +36,16 @@ export const HEAT = { slow: '#e04038', mid: '#f6bc32', fast: '#30b256', prep: '#
 // translucent hologram. From the plan service (config.js `toolpath`): GET <toolpath>?job=<file>&printing=0|1 →
 // {job, toolpath: {layers, bounds, quantum, bands}}, asked when the job changes and again every retrySeconds while a
 // job prints with none. Shown only while the job prints its layers (RUNNING, layer ≥ 1: the plate's height is the
-// layer's top). Early in a job the plate is up by the nozzle, at the top of the picture, and the walls to come reach
-// above it: the picture moves down — at most `maxShift` of its height — until the job's top is `margin` picture px
-// clear of the frame's top, easing over `shiftSeconds`; as the plate drops it rises back. `printed`: what is already
+// layer's top). A small job is zoomed in on: the picture is scaled up — at most `maxZoom`, as the camera's own
+// 1680x1080 pixels are all there are — until the job spans `fill` of the box's width or height, centred on it.
+// Early in a job the plate is up by the nozzle, at the top of the picture, and the walls to come reach above it: the
+// picture moves down — at most `maxShift` of its height — until the job's top is `margin` picture px clear of the
+// frame's top. The view eases over `shiftSeconds` as the plate drops (printer-camera.js pictureView). `printed`: what is already
 // printed is drawn at this share of the rest (the real part shows through); `dim`: how much the glow darkens the
 // picture behind it. `?printeroverlay=0` leaves it off.
 export const OVERLAY = { retrySeconds: 60, timeoutSeconds: 40,
   colour: ACCENT, gridMm: 10, scanSeconds: 7, printed: 0.22, dim: 0.18, fps: 30,
-  margin: 40, maxShift: 0.6, shiftSeconds: 4 };
+  margin: 40, maxShift: 0.6, fill: 0.6, maxZoom: 2.5, shiftSeconds: 4 };
 // The chamber camera as a lens (printer-camera.js): OpenCV's fisheye model — focal lengths f, centre c (picture px),
 // k1–k4 — and where it sits: r (rotation vector) and t (mm) take a point in the printer's world (the g-code's x, y; z up
 // from the nozzle's plane) into the camera's frame. These defaults were fitted on an H2S chamber camera by

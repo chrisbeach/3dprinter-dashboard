@@ -58,6 +58,7 @@ def chrome(port, size='1920,1080', on_event=None):
     proc = subprocess.Popen([
         'google-chrome', '--headless=new', f'--remote-debugging-port={port}', '--remote-allow-origins=*',
         f'--user-data-dir={profile}', '--no-first-run', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars',
+        '--enable-unsafe-swiftshader',  # WebGL (the overlay) in headless Chrome, which no longer falls back to it unasked
         f'--window-size={size}', 'about:blank',
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cdp = None

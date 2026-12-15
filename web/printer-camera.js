@@ -54,20 +54,37 @@ export function plateDrop(toolpath, layer) {
   return tops[layer - 1];
 }
 
-/** How far down to move the picture (picture pixels) so the whole of the finished job shows above the plate: early in a
- *  print the plate is up at the nozzle, near the top of the picture, and the walls still to come reach above it. The
- *  top of the job's bounds (corners and edge midpoints) at this drop, kept `margin` px clear of the picture's top,
- *  at most `maxShift` of its height (printer.js OVERLAY). */
-export function pictureShift(cam, pose, toolpath, drop, { margin, maxShift }) {
-  const [x0, y0, , x1, y1, z1] = toolpath.bounds;
-  const z = z1 - drop, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
-  let top = Infinity;
-  for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [xm, y0], [xm, y1], [x0, ym], [x1, ym]]) {
-    const p = project(cam, pose, [x, y, z]);
-    if (p) top = Math.min(top, p[1]);
+/** Where the job stands in the picture at this drop: [u0, v0, u1, v1] (picture px) around its bounds' corners and edge
+ *  midpoints, top and foot (the fisheye bows straight edges, so the midpoints count too), or null if none of it shows. */
+export function jobBox(cam, pose, toolpath, drop) {
+  const [x0, y0, z0, x1, y1, z1] = toolpath.bounds, xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+  let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+  for (const z of [z0 - drop, z1 - drop]) {
+    for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [xm, y0], [xm, y1], [x0, ym], [x1, ym]]) {
+      const p = project(cam, pose, [x, y, z]);
+      if (!p) continue;
+      u0 = Math.min(u0, p[0]); u1 = Math.max(u1, p[0]); v0 = Math.min(v0, p[1]); v1 = Math.max(v1, p[1]);
+    }
   }
-  if (!Number.isFinite(top)) return 0;
-  return Math.max(0, Math.min(maxShift * cam.size[1], margin - top));
+  return Number.isFinite(u0) ? [u0, v0, u1, v1] : null;
+}
+
+/** How to show the picture so the job fills it: {zoom, x, y} — the picture scaled by `zoom` (≥ 1) about its top left,
+ *  then moved by x, y (picture px), so a picture point p shows at zoom·p + (x, y). A small job is zoomed until it
+ *  spans `fill` of the box's width or height, at most `maxZoom` (the camera's own pixels are all there is: past that
+ *  the picture only blurs), and centred on, as far as the picture still covers the box's sides and foot. Its top is
+ *  kept `margin` px clear of the box's top: early in a print the plate is up by the nozzle, near the top of the
+ *  picture, and the walls still to come reach above it, so the picture moves down, at most `maxShift` of its height. A job too big to zoom is shown whole, moved down only (x 0, zoom 1). */
+export function pictureView(cam, pose, toolpath, drop, { margin, maxShift, fill, maxZoom }) {
+  const [W, H] = cam.size, box = jobBox(cam, pose, toolpath, drop);
+  if (!box) return { zoom: 1, x: 0, y: 0 };
+  const [u0, v0, u1, v1] = box;
+  const zoom = Math.max(1, Math.min(maxZoom, (fill * W) / Math.max(u1 - u0, 1), (fill * H) / Math.max(v1 - v0, 1)));
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const x = clamp(W / 2 - (zoom * (u0 + u1)) / 2, W * (1 - zoom), 0);
+  const top = Math.min(maxShift * H, Math.max(0, margin - zoom * v0)); // as far down as the job's top needs
+  const y = zoom * (v1 - v0) + 2 * margin > H ? top : clamp(H / 2 - (zoom * (v0 + v1)) / 2, H * (1 - zoom), top);
+  return { zoom, x, y };
 }
 
 /** The job's walls (the plan service's toolpath: bands of outer-wall loops in 1/quantum mm) → a mesh of upright quads, each band

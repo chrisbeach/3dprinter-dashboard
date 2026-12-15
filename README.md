@@ -11,6 +11,7 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 - A progress bar that becomes a heat map of the job's layers (needs the Studio uploader)
 - The job's slicer settings: preset, layer height, walls, infill, supports, filament weight (needs the Studio uploader)
 - A g-code "hologram" of the job's walls over the camera picture (needs the Studio uploader)
+- The camera zooms in on small jobs while they print, framed on the job (up to 2.5×, scaled straight from the camera's full 1680×1080 frame)
 - Nozzle, bed and chamber heaters with two hours of history; fans; AMS spools with colour, humidity and what's left
 - Faults in Bambu's own words, worst first
 - Time until the plate has cooled enough to take the part off

@@ -11,11 +11,12 @@
 import * as CFG from './printer.js';
 import { MOCK_SOURCE } from './config.js';
 import { printerView, settingsChips, machineChips, feedLive, historySeries, heatBar } from './printer-logic.js';
-import { cameraPose, plateDrop, pictureShift, wallMesh } from './printer-camera.js';
+import { cameraPose, plateDrop, pictureView, wallMesh } from './printer-camera.js';
 import { KioskStream } from './stream.js';
 import { sparkPoints, pointsAttr, areaAttr } from './spark.js';
 
 const { FEED, PLAN, HEAT, FAULTS, TEMPS, POWER, FAN_COLOUR, ACCENT, OVERLAY, CAMERA } = CFG;
+const WHOLE = { zoom: 1, x: 0, y: 0 }; // the picture as the camera sends it
 const SVG = 'http://www.w3.org/2000/svg';
 const TREND_BOX = { w: 200, h: 60, y0: 58, y1: 4 };
 const whole = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 });
@@ -111,7 +112,7 @@ export function createPrinter(root, cfg, params) {
 
   // ---- left: the camera, the gauges under it
   const cam = el('div', 'cam', panel);
-  const picture = el('div', 'cam-picture', cam); // the player, moved down while the job's walls reach above the plate (syncOverlay)
+  const picture = el('div', 'cam-picture', cam); // the player, zoomed in on the job and moved down while its walls reach above the plate (syncOverlay)
   picture.style.transition = `transform ${OVERLAY.shiftSeconds}s linear`;
   const camStatus = el('div', 'cam-status', cam);
   el('div', 'cam-label', cam).textContent = 'CHAMBER CAMERA';
@@ -155,9 +156,10 @@ export function createPrinter(root, cfg, params) {
   const planUrl = cfg.plan === MOCK_SOURCE ? null : cfg.plan; // MOCK_SOURCE: the mock feed carries its own plan
   const heat = { plan: null, w: 0, h: 0, veil: null, done: null, ahead: null, now: null }; // the heat map as drawn
   // the job's walls over the camera: `key` the job they were last asked for, `toolpath` the plan service's answer (null
-  // none), `view` printer-overlay.js's; the picture's shift eases from `from` to `to` (picture px) starting at `since` (ms)
+  // none), `view` printer-overlay.js's; the picture's view (printer-camera.js pictureView) eases from `from` to `to`
+  // starting at `since` (ms)
   const overlay = { key: '', askedAt: -Infinity, asking: false, settled: false, toolpath: null, walls: null, view: null,
-    loading: false, drop: 0, from: 0, to: 0, since: 0 };
+    loading: false, drop: 0, from: WHOLE, to: WHOLE, since: 0 };
   const pose = cameraPose(CAMERA);
   const videoUrl = cfg.video;
   const nowS = () => Date.now() / 1000;
@@ -281,9 +283,12 @@ export function createPrinter(root, cfg, params) {
 
   const setReadout = (ro, value, note = '') => { ro.value.textContent = value; ro.note.textContent = note; };
 
-  /** The picture's shift (picture px) at `t` (ms): eased linearly from `from` to `to` over OVERLAY.shiftSeconds, as the
-   *  player's CSS transition runs, so the walls and the picture move as one. */
-  const shiftAt = (t) => overlay.from + (overlay.to - overlay.from) * Math.min(1, (t - overlay.since) / (OVERLAY.shiftSeconds * 1000));
+  /** The picture's view at `t` (ms): each of zoom, x and y eased linearly from `from` to `to` over OVERLAY.shiftSeconds,
+   *  as the player's CSS transition runs its translate() and scale(), so the walls and the picture move as one. */
+  const viewAt = (t) => {
+    const k = Math.min(1, (t - overlay.since) / (OVERLAY.shiftSeconds * 1000)), { from, to } = overlay;
+    return { zoom: from.zoom + (to.zoom - from.zoom) * k, x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
+  };
 
   /** Ask the plan service for the walls of the job `want` ({job, printing} | null) as syncPlan asks for its plan: once per job,
    *  again every OVERLAY.retrySeconds while a printing job has none; dropped the moment they are not this job's. */
@@ -316,26 +321,28 @@ export function createPrinter(root, cfg, params) {
   }
 
   /** The walls over the picture (v.overlay {layer} while the job prints its layers): the plate's drop at that layer,
-   *  the picture moved down to make room for what is to come, and the shimmer running; otherwise none, the picture
-   *  back in place. */
+   *  the picture zoomed in on the job and moved down to make room for what is to come, and the shimmer running;
+   *  otherwise none, the picture whole and back in place. */
   function syncOverlay(v, now) {
     askToolpath(v.planFor, now);
     const tp = overlay.toolpath, drop = v.overlay && tp?.job === v.planFor?.job ? plateDrop(tp, v.overlay.layer) : null;
     const on = drop != null && !!overlay.walls && state.shown && v.live;
-    const to = on ? Math.round(pictureShift(CAMERA, pose, tp, drop, OVERLAY)) : 0;
-    if (to !== overlay.to) {
-      const t = performance.now();
-      Object.assign(overlay, { from: shiftAt(t), to, since: t });
-      picture.style.transform = `translateY(${((to / CAMERA.size[0]) * cam.clientWidth).toFixed(1)}px)`; // the picture fills the cam box's width
+    const want = on ? pictureView(CAMERA, pose, tp, drop, OVERLAY) : WHOLE;
+    const to = { zoom: Math.round(want.zoom * 100) / 100, x: Math.round(want.x), y: Math.round(want.y) };
+    if (to.zoom !== overlay.to.zoom || to.x !== overlay.to.x || to.y !== overlay.to.y) {
+      const t = performance.now(), px = cam.clientWidth / CAMERA.size[0]; // the picture fills the cam box's width
+      Object.assign(overlay, { from: viewAt(t), to, since: t });
+      // a transform, so the compositor scales the camera's own frame: no pixels lost to a smaller copy on the way
+      picture.style.transform = `translate(${(to.x * px).toFixed(1)}px, ${(to.y * px).toFixed(1)}px) scale(${to.zoom})`;
     }
     cam.classList.toggle('overlaid', on);
-    panel.classList.toggle('shifted', to > 0); // the camera's box runs down to the foot and the gauges sit over its top
+    panel.classList.toggle('shifted', to.y > 0); // the camera's box runs down to the foot and the gauges sit over its top
     if (on) overlay.drop = drop;
     if (on && overlay.view?.walls !== overlay.walls && !overlay.loading) {
       overlay.loading = true;
       (async () => {
         overlay.view ??= await (await import('./printer-overlay.js')).createOverlay(cam, CAMERA, pose, OVERLAY,
-          () => ({ drop: overlay.drop, now: overlay.drop, shift: shiftAt(performance.now()) }));
+          () => ({ drop: overlay.drop, now: overlay.drop, view: viewAt(performance.now()) }));
         overlay.view.set(overlay.walls, overlay.toolpath.bounds);
       })().catch((err) => console.warn('printer overlay failed', err)).finally(() => { overlay.loading = false; if (state.shown) render(); });
     }

@@ -15,7 +15,8 @@ uniform mat3 uR;
 uniform vec3 uT, uEye;
 uniform vec2 uF, uC, uSize;
 uniform vec4 uK;
-uniform float uShift, uDrop;
+uniform float uZoom, uDrop;
+uniform vec2 uOffset;
 attribute vec2 aNormal;
 varying vec3 vPlate;
 varying vec2 vNormal;
@@ -28,7 +29,7 @@ void main() {
   float t2 = th * th;
   float thd = th * (1.0 + t2 * (uK.x + t2 * (uK.y + t2 * (uK.z + t2 * uK.w))));
   vec2 px = uF * (r > 1e-9 ? c.xy * (thd / r) : vec2(0.0)) + uC;
-  px.y += uShift;
+  px = px * uZoom + uOffset; // the picture's view: zoomed in on the job, moved down for what is to come
   gl_Position = vec4(px.x / uSize.x * 2.0 - 1.0, 1.0 - px.y / uSize.y * 2.0, 0.0, 1.0);
   vec3 view = normalize(uEye - w);
   vFacing = abs(dot(vec3(aNormal, 0.0), view));
@@ -61,9 +62,10 @@ void main() {
   gl_FragColor = vec4(uColour * a, clamp(a, 0.0, 1.0) * uDim); // light added; the picture behind dimmed only a little
 }`;
 
-/** holder: the element the canvas fills (the camera's box: the walls are drawn moved down as the picture is); cam, pose
- *  the lens (printer.js CAMERA, printer-camera.js cameraPose); cfg printer.js OVERLAY; `at()` → {drop: the plate's
- *  drop (mm), now: the top of what is printed (mm), shift: the picture's (picture px)}, asked every frame.
+/** holder: the element the canvas fills (the camera's box: the walls are drawn zoomed and moved as the picture is);
+ *  cam, pose the lens (printer.js CAMERA, printer-camera.js cameraPose); cfg printer.js OVERLAY; `at()` → {drop: the
+ *  plate's drop (mm), now: the top of what is printed (mm), view: the picture's (printer-camera.js pictureView)},
+ *  asked every frame. Drawn at the box's own resolution, so zoomed walls stay sharp.
  *  → {walls, set(walls | null, bounds), setActive(on), resize()} */
 export async function createOverlay(holder, cam, pose, cfg, at) {
   const THREE = await import('three');
@@ -82,7 +84,7 @@ export async function createOverlay(holder, cam, pose, cfg, at) {
     uC: { value: new THREE.Vector2(...cam.c) },
     uK: { value: new THREE.Vector4(...cam.k) },
     uSize: { value: new THREE.Vector2(...cam.size) },
-    uShift: { value: 0 }, uDrop: { value: 0 },
+    uZoom: { value: 1 }, uOffset: { value: new THREE.Vector2(0, 0) }, uDrop: { value: 0 },
     uColour: { value: new THREE.Color(cfg.colour) },
     uTime: { value: 0 }, uNow: { value: 0 }, uTop: { value: 1 },
     uGrid: { value: cfg.gridMm }, uScanSeconds: { value: cfg.scanSeconds }, uPrinted: { value: cfg.printed }, uDim: { value: cfg.dim },
@@ -109,7 +111,8 @@ export async function createOverlay(holder, cam, pose, cfg, at) {
     uniforms.uTime.value = (performance.now() - started) / 1000;
     uniforms.uDrop.value = now.drop;
     uniforms.uNow.value = now.now;
-    uniforms.uShift.value = now.shift;
+    uniforms.uZoom.value = now.view.zoom;
+    uniforms.uOffset.value.set(now.view.x, now.view.y);
     renderer.render(scene, camera);
   }
 

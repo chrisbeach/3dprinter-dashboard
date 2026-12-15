@@ -10,7 +10,7 @@
 /* the camera: 1680x1080 from the printer, shown whole */
 #printer .cam { position: absolute; left: 0; top: 0; width: var(--camw); aspect-ratio: 14 / 9; background: #07070b; overflow: hidden;
   box-shadow: inset 0 0 0 2px var(--rule); }
-#printer .cam-picture { position: absolute; left: 0; right: 0; top: 0; aspect-ratio: 14 / 9; } /* moved down by printer-screen.js while the job's walls reach above the plate */
+#printer .cam-picture { position: absolute; left: 0; right: 0; top: 0; aspect-ratio: 14 / 9; transform-origin: 0 0; } /* zoomed in on the job and moved down by printer-screen.js while its walls reach above the plate */
 /* while it is moved down (.shifted) the box runs to the foot of the page, so little of the picture is cut off, and the
    gauges go to its corners, each group on a backing of its own: the heaters bottom left, the fans top right, the power
    gauge bottom right, its label top left. While a fault's caption runs across the foot (and the label is hidden) the
