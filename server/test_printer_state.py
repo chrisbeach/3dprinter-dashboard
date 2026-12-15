@@ -22,9 +22,10 @@ def printing():
         'device': {'ctc': {'info': {'temp': (55 << 16) | 48}},
                    'airduct': {'parts': [{'id': 16, 'state': 80}, {'id': 32, 'state': 30}, {'id': 48, 'state': 0}, {'id': 96, 'state': 100}]}},
         'ams': {'tray_now': '1', 'ams': [{'id': '0', 'humidity': '4', 'humidity_raw': '18', 'temp': '31.5', 'dry_time': 0, 'tray': [
-            {'id': '0', 'tray_type': 'PLA', 'tray_sub_brands': 'PLA Matte', 'tray_color': 'FFFFFFFF', 'remain': 80},
-            {'id': '1', 'tray_type': 'PETG', 'tray_sub_brands': 'PETG Basic', 'tray_color': '101820FF', 'remain': -1},
+            {'id': '0', 'tray_type': 'PLA', 'tray_sub_brands': 'PLA Matte', 'tray_color': 'FFFFFFFF', 'remain': 80, 'remain_g': 803},
+            {'id': '1', 'tray_type': 'PETG', 'tray_sub_brands': 'PETG Basic', 'tray_color': '101820FF', 'remain': -1, 'remain_g': 0},
             {'id': '2', 'state': 0}, {'id': '3', 'state': 0}]}]},
+        'mapping': [1, 65535],
         'hms': [{'attr': 0x03001200, 'code': 0x00020001}], 'print_error': 0,
     }})
     return r
@@ -164,11 +165,30 @@ class PrintingReport(unittest.TestCase):
         ams = self.v['ams']
         self.assertEqual(ams['active'], 1)
         trays = ams['units'][0]['trays']
-        self.assertEqual(trays[0], {'slot': 0, 'empty': False, 'material': 'PLA', 'name': 'PLA Matte', 'colour': '#ffffff', 'remain': 80})
+        self.assertEqual(trays[0], {'slot': 0, 'empty': False, 'material': 'PLA', 'name': 'PLA Matte', 'colour': '#ffffff', 'remain': 80,
+                                    'grams': 803})
         self.assertEqual(trays[1]['remain'], None, 'a spool without a tag has no remaining figure')
+        self.assertEqual(trays[1]['grams'], None, '...in grams either: its remain_g 0 is no reading')
+        self.assertEqual(ams['mapping'], [1, None], "the job's T0 feeds from slot 2; 65535 maps to no slot")
         self.assertEqual(trays[1]['colour'], '#101820')
         self.assertTrue(trays[2]['empty'])
         self.assertEqual(ams['units'][0]['humidity'], 18)
+
+    def test_grams_left_take_the_lower_of_the_ams_s_two_estimates(self):
+        r = printing()
+        r['print']['ams']['ams'][0]['tray'][0].update(remain=43, remain_g=433, tray_weight='500')  # as a 500 g spool read
+        self.assertEqual(view(r, 0)['ams']['units'][0]['trays'][0]['grams'], 215)
+        r['print']['ams']['ams'][0]['tray'][0].update(remain=62, remain_g=629, tray_weight='1000')
+        self.assertEqual(view(r, 0)['ams']['units'][0]['trays'][0]['grams'], 620)
+
+    def test_an_ams_ht_s_slot_is_numbered_as_the_unit(self):
+        r = printing()
+        r['print']['ams']['ams'].append({'id': '128', 'humidity_raw': '10', 'temp': '30', 'tray': [
+            {'id': '0', 'tray_type': 'PETG', 'tray_color': '000000FF', 'remain': 50, 'remain_g': 500}]})
+        r['print']['mapping'] = [128]
+        ams = view(r, 0)['ams']
+        self.assertEqual(ams['units'][1]['trays'][0]['slot'], 128)
+        self.assertEqual(ams['mapping'], [128])
 
     def test_faults(self):
         self.assertEqual(self.v['faults'], ['0300-1200-0002-0001'])

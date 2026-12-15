@@ -102,7 +102,7 @@ class JobFiles:
                     return self.answers[name]
             try:
                 sent = gcode.read_sent(self.path(name))
-                answers = {'toolpath': gcode.walls(sent.gcode), 'plan': gcode.plan_answer(gcode.plan(sent.gcode)),
+                answers = {'toolpath': gcode.walls(sent.gcode), 'plan': gcode.plan_answer(gcode.plan(sent.gcode), gcode.filament_use(sent.gcode)),
                            'settings': gcode.settings(gcode.config(sent.gcode), sent.info)}
             except (OSError, ValueError) as err:
                 log.warning('job file %s is unreadable: %s', name, err)

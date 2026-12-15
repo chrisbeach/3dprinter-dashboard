@@ -10,7 +10,7 @@ PORT="${DASHBOARD_PORT:-8094}"; SHOT_PORT="${DASHBOARD_SHOT_PORT:-9399}"; BASE="
 # Every mock state, then the mock under two configs: none at all (config.json absent: no plan, overlay or power), and
 # one with a plan and a power figure, inline as a data: URL (both answered by the mock).
 FULL_CONFIG=$(python3 -c 'import json, urllib.parse; print(urllib.parse.quote("data:application/json," + json.dumps({"name": "TEST PRINTER", "plan": "http://plans.invalid/plan", "toolpath": None, "power": {"prometheus": "http://prom.invalid", "query": "printer_power_watts", "ageQuery": None, "label": "PRINTER PLUG", "unit": "WATTS"}}), safe=""))')
-PAGES=("printer.html?mock=1" "printer.html?mock=1&printer=offline" "printer.html?mock=1&printer=fault" "printer.html?mock=1&printer=failed" "printer.html?mock=1&printer=notice" "printer.html?mock=1&printer=alert"
+PAGES=("printer.html?mock=1" "printer.html?mock=1&printer=offline" "printer.html?mock=1&printer=fault" "printer.html?mock=1&printer=failed" "printer.html?mock=1&printer=notice" "printer.html?mock=1&printer=alert" "printer.html?mock=1&printer=runout"
   "printer.html?mock=1&config=absent.json" "printer.html?mock=1&printer=paused&config=${FULL_CONFIG}")
 for page in "${PAGES[@]}"; do
   out=$(python3 ../tools/shot.py "${BASE}/${page}" "/tmp/3dprinter-dashboard-check-${PORT}.png" --wait 4 --port "$SHOT_PORT") || true

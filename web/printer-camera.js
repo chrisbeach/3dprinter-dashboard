@@ -94,6 +94,39 @@ export function pictureView(cam, pose, toolpath, drop, { margin, maxShift, fill,
   return { zoom, x, y };
 }
 
+/** The job's size as dimension lines on the picture, as a drawing would show it: its width along the plate's x and its
+ *  depth along y, each `gap` mm out from the side of the job nearest the camera, at the plate; its height rising from
+ *  the far end of the width's line. Each line is `steps` straight pieces, so it bends with the lens as the walls do.
+ *  → [{axis: 'x' | 'y' | 'z', mm: the size (toolpath.size), line: [[u, v]...] (picture px), ticks: [[[u, v], [u, v]]]
+ *  (a stroke `tick` mm long across each end), mid: [u, v] (where its figure goes)}], a line any point of which is behind
+ *  the camera left out; [] when the toolpath does not say the job's size. */
+export function dimensions(cam, pose, toolpath, drop, { gap, tick, steps = 16 }) {
+  const size = toolpath.size;
+  if (!size) return [];
+  const [x0, y0, z0, x1, y1, z1] = toolpath.bounds, zb = z0 - drop, zt = z1 - drop;
+  const far = (a, lo, hi) => (a === lo ? hi : lo);
+  const dist = ([x, y]) => Math.hypot(x - pose.eye[0], y - pose.eye[1], zb - pose.eye[2]);
+  const [xc, yc] = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  const sx = xc === x0 ? -1 : 1, sy = yc === y0 ? -1 : 1; // outwards, away from the job
+  const xo = far(xc, x0, x1), yw = yc + sy * gap, xd = xc + sx * gap, xh = xo - sx * gap;
+  const line = (axis, mm, a, b, across) => {
+    const pts = [];
+    for (let k = 0; k <= steps; k++) {
+      const p = project(cam, pose, a.map((v, i) => v + ((b[i] - v) * k) / steps));
+      if (!p) return null;
+      pts.push(p);
+    }
+    const ticks = [a, b].map((e) => [project(cam, pose, e.map((v, i) => v - across[i] * tick / 2)), project(cam, pose, e.map((v, i) => v + across[i] * tick / 2))]);
+    if (ticks.flat().some((p) => !p)) return null;
+    return { axis, mm, line: pts, ticks, mid: pts[steps >> 1] };
+  };
+  return [
+    line('x', size[0], [x0, yw, zb], [x1, yw, zb], [0, 1, 0]),
+    line('y', size[1], [xd, y0, zb], [xd, y1, zb], [1, 0, 0]),
+    line('z', size[2], [xh, yw, zb], [xh, yw, zt], [1, 0, 0]),
+  ].filter(Boolean);
+}
+
 /** The job's walls (the plan service's toolpath: bands of outer-wall loops in 1/quantum mm) → a mesh of upright quads, each band
  *  a strip from its z0 to its z1 along each loop: {position (x, y, z), normal (nx, ny: the wall's facing, level),
  *  index, count}. Edges longer than `maxEdge` mm are split, so a straight wall bends with the lens as the camera sees it. */

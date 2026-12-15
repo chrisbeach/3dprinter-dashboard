@@ -2,7 +2,8 @@
 // Unit tests for web/printer-logic.js — plain node asserts:  node tools/test_printer.mjs
 import assert from 'node:assert/strict';
 import { printerView, powerStale, coolingMinutes, feedLive, jobName, duration, finishAt, historySeries, inkOn,
-  layerMinutes, planPosition, pace, blend, heatColour, heatBar, settingsView, settingsChips, machineChips, faultsView } from '../web/printer-logic.js';
+  layerMinutes, planPosition, pace, blend, heatColour, heatBar, settingsView, settingsChips, machineChips, faultsView,
+  usedBy, reachedAt, spoolForecast } from '../web/printer-logic.js';
 import { mockPrinter } from '../web/printer-mock.js';
 
 const CFG = {
@@ -14,6 +15,7 @@ const CFG = {
   COOL: { target: 30, ambient: 21, windowSeconds: 600, minSeconds: 120, minDrop: 2 },
   SCREEN: { title: 'PRINTER', stateTitles: { RUNNING: 'PRINTING', FINISH: 'PRINTED' } },
   SETTINGS: { patterns: { adaptivecubic: 'ADAPTIVE CUBIC' } },
+  SPOOLS: { tightGrams: 15, tightShare: 0.1, minGrams: 0.5 },
   FAULTS: { severities: { 1: { word: 'FATAL', level: 'alarm' }, 2: { word: 'SERIOUS', level: 'alarm' }, 3: { word: 'NOTICE', level: 'warn' }, 4: { word: 'INFO', level: 'info' } },
     job: { word: 'PRINT ERROR', level: 'warn' }, unknown: 'UNKNOWN CODE', shown: 2 },
 };
@@ -382,6 +384,52 @@ test('machineChips: speed, nozzle, the worst fault in its level (NO FAULTS ok); 
   assert.equal(two.small, '2 FAULTS');
   assert.deepEqual(machineChips({ live: false, faults: [] }).map((c) => c.value), ['—', '—', '—']);
   assert.equal(machineChips({ ...v, nozzle: null })[1].value, '—');
+});
+
+test('usedBy and reachedAt: a filament\'s grams along the plan, and when they reach a figure', () => {
+  const starts = [2, 6, 10], grams = [1, 5, 13]; // 1 g in the preparation, 4 g in layer 1, 8 g in layer 2
+  near(usedBy(starts, grams, 0), 0); near(usedBy(starts, grams, 1), 0.5); near(usedBy(starts, grams, 4), 3); near(usedBy(starts, grams, 8), 9);
+  near(usedBy(starts, grams, 99), 13);
+  assert.deepEqual(reachedAt(starts, grams, 9, 0), { minute: 8, layer: 2 });
+  assert.deepEqual(reachedAt(starts, grams, 0.5, 0), { minute: 1, layer: 0 }, 'in the preparation');
+  assert.deepEqual(reachedAt(starts, grams, 3, 5), { minute: 5, layer: 1 }, 'never before now');
+  assert.equal(reachedAt(starts, grams, 14, 0), null, 'the job never uses that much');
+});
+
+test('spoolForecast: each spool the job feeds from, against what the AMS says is left', () => {
+  const plan = { starts: [0, 10, 20], filament: [{ filament: 0, grams: [0, 50, 100] }, { filament: 1, grams: [0, 20, 20] }] };
+  const trays = (a, b) => ({ units: [{ trays: [{ slot: 0, grams: a }, { slot: 1, grams: b }, { slot: 2, empty: true }] }], mapping: [0, 1], active: 0 });
+  const f = spoolForecast(plan, trays(200, 30), 5, CFG.SPOOLS); // 5 minutes in: 75 g of T0 and 10 g of T1 still to use
+  assert.deepEqual(f.get(0), { need: 75, left: 200, level: 'ok', out: null });
+  assert.deepEqual(f.get(1), { need: 10, left: 30, level: 'ok', out: null });
+  assert.equal(spoolForecast(plan, trays(84, 30), 5, CFG.SPOOLS).get(0).level, 'tight', '9 g to spare: under 15 g');
+  assert.deepEqual(spoolForecast(plan, trays(40, 30), 5, CFG.SPOOLS).get(0), { need: 75, left: 40, level: 'short', out: { minute: 13, layer: 2 } },
+    '25 g used by minute 5, so out at 65 g: 3 minutes into layer 2');
+  assert.equal(spoolForecast(plan, trays(null, 30), 5, CFG.SPOOLS).get(0).level, null, 'a spool the AMS cannot weigh: no verdict');
+  assert.equal(spoolForecast(plan, trays(200, 30), 15, CFG.SPOOLS).has(1), false, 'T1 is done with');
+  const shared = spoolForecast(plan, { ...trays(200, 30), mapping: [0, 0] }, 5, CFG.SPOOLS);
+  assert.deepEqual([...shared.keys()], [0]); assert.equal(shared.get(0).need, 85, 'two filaments on one spool: their needs add up');
+  assert.equal(spoolForecast(plan, { ...trays(200, 30), mapping: [] }, 5, CFG.SPOOLS).size, 0, 'unmapped: no telling which spool');
+  const one = { starts: plan.starts, filament: [plan.filament[0]] };
+  assert.deepEqual([...spoolForecast(one, { ...trays(200, 30), mapping: [] }, 5, CFG.SPOOLS).keys()], [0], 'one filament: the slot feeding');
+  assert.equal(spoolForecast({ starts: plan.starts }, trays(1, 1), 5, CFG.SPOOLS).size, 0, 'an older plan service: no figures, no forecast');
+});
+
+test('printerView: a spool the job uses says what it needs; one that runs out says when, in red, and on the bar', () => {
+  const v = printerView(withPlan('printing'), T, CFG);
+  assert.deepEqual(v.ams.trays.map((t) => [t.label, t.remain, t.level]), [['1', '80% LEFT', ''], ['2', 'NEEDS 57 G', ''], ['3', '', ''], ['4', '', '']]);
+  assert.deepEqual(v.job.bar.outs, []);
+  const r = printerView(withPlan('runout'), T, CFG);
+  assert.equal(r.ams.trays[1].level, 'alarm');
+  // 34 g left of 57 g needed: out 34 / 0.6 plan minutes on, 56.7 of the plan's 95.5 still to go — at the countdown's
+  // 95 minutes' pace, 56.4 minutes after 14:00
+  assert.equal(r.ams.trays[1].remain, 'RUNS OUT 14:56');
+  assert.equal(r.job.bar.outs.length, 1);
+  assert.ok(Math.abs(r.job.bar.outs[0] - (69.4 + 34 / 0.6) / mockPrinter('runout', T).plan.starts.at(-1)) < 1e-5, 'its place on the bar (the mock\'s grams are to 0.01 g)');
+  const low = withPlan('runout'); low.state.ams.units[0].trays[1].grams = 62;
+  assert.deepEqual([printerView(low, T, CFG).ams.trays[1].remain, printerView(low, T, CFG).ams.trays[1].level], ['5 G SPARE', 'warn']);
+  const done = printerView(withPlan('finish'), T, CFG);
+  assert.equal(done.ams.trays[1].remain, '64% LEFT', 'over: no forecast');
 });
 
 console.log(`${n} tests passed`);

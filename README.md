@@ -11,7 +11,9 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 - A progress bar that becomes a heat map of the job's layers (needs the Studio uploader)
 - The job's slicer settings: preset, layer height, walls, infill, supports, filament weight (needs the Studio uploader)
 - A g-code "hologram" of the job's walls over the camera picture (needs the Studio uploader)
-- The camera zooms in on small jobs while they print, framed on the job (up to 2.5×, scaled straight from the camera's full 1680×1080 frame)
+- The camera zooms in on small jobs while they print, framed on the job (up to 2.5×). The picture is resampled straight from the camera's full 1680×1080 frame to the screen's pixels with a Lanczos-3 filter (WebGL 2), sharper than the browser's own scaling
+- The job's width, depth and height as dimension lines over the hologram (needs the Studio uploader)
+- Whether each AMS spool the job uses will last: what it still needs, how little it has to spare, or when it runs out, marked on the progress bar (needs the Studio uploader)
 - Nozzle, bed and chamber heaters with two hours of history; fans; AMS spools with colour, humidity and what's left
 - Faults in Bambu's own words, worst first
 - Time until the plate has cooled enough to take the part off
@@ -19,9 +21,9 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 - Read-only: the only message it sends the printer is a request for a full status report
 - A power-on animation, and a standby/wake API for wall screens that frame several pages
 
-| Fault | 
-|---|
-| ![A fault pause](docs/screenshots/fault.png) | 
+| Fault | Spool running out |
+|---|---|
+| ![A fault pause](docs/screenshots/fault.png) | ![Slot 2 will run out before the job ends](docs/screenshots/runout.png) |
 
 ## Requirements
 
@@ -114,23 +116,24 @@ user unit [`studio/studio-upload.service`](studio/studio-upload.service).
 
 Each extension is off until configured. Without it, the page leaves that feature out. The plan and toolpath are built in (see [The Studio uploader](#the-studio-uploader)); `PRINTER_PLAN_URL` and `PRINTER_TOOLPATH_URL` replace them with your own services. The page fetches the plan, toolpath and Prometheus URLs **itself**, so the browser must be able to reach them, and they must allow CORS from the page's origin. `printing` is 1 while that job is on the printer. The answer's `job` must equal the `job` asked for, or the page ignores the answer.
 
-**Plan service** (built in, or `PRINTER_PLAN_URL`): turns the progress bar into a heat map of the layers and lists the job's slicer settings. `starts[i]` is when layer i+1 starts, in minutes from the job's start, and the last entry is the job's end. `first` is the printer's countdown at the start. `slowness` runs from 0 (quick) to 1 (slow) for each layer. Either field may be `null`.
+**Plan service** (built in, or `PRINTER_PLAN_URL`): turns the progress bar into a heat map of the layers and lists the job's slicer settings. `starts[i]` is when layer i+1 starts, in minutes from the job's start, and the last entry is the job's end. `first` is the printer's countdown at the start. `slowness` runs from 0 (quick) to 1 (slow) for each layer. `filament` (optional) says how much of each of the job's filaments (`T0`, `T1`…, the printer's `mapping`) has been used by each of `starts`, in grams; the page weighs it against what the AMS says is left on the spool that feeds it. Either of `plan` and `settings` may be `null`.
 
 ```text
 GET <PRINTER_PLAN_URL>?job=<the printer's job name>&printing=0|1
 {"job": "bracket_v3.gcode.3mf",
- "plan": {"first": 164.5, "starts": [5, 11, 17, 23, 23.4, ...], "slowness": [1, 1, 1, 0, ...]},
+ "plan": {"first": 164.5, "starts": [5, 11, 17, 23, 23.4, ...], "slowness": [1, 1, 1, 0, ...],
+          "filament": [{"filament": 0, "grams": [0, 3.1, 6.2, 9.4, 9.6, ...]}]},
  "settings": {"preset": "0.16mm Standard", "edited": false, "objects": {"layer_height": ["0.12"]},
               "layer": 0.16, "walls": 3, "infill": 15, "pattern": "gyroid", "support": "tree(auto)", "weight": 94.4}}
 ```
 
-**Toolpath service** (built in, or `PRINTER_TOOLPATH_URL`): the job's outer walls from its sliced g-code, drawn over the camera. Coordinates are the g-code's plate coordinates. Loops are flat `[x, y, x, y, …]` lists in 1/`quantum` mm. `layers` holds each layer's top z in mm. `finish` (optional) says where the end g-code leaves the plate after the last layer: `[{"heater": "bed" | "nozzle", "z": mm}]`, in the order it turns those heaters off, each `z` where the plate rests from then on. The printer reports no plate height, so the page reads a heater's target going to 0 as the cue. The answer's `toolpath` may be `null`.
+**Toolpath service** (built in, or `PRINTER_TOOLPATH_URL`): the job's outer walls from its sliced g-code, drawn over the camera. Coordinates are the g-code's plate coordinates. Loops are flat `[x, y, x, y, …]` lists in 1/`quantum` mm. `layers` holds each layer's top z in mm. `size` (optional) is the part's width, depth and height in mm, as Studio measures it, for the dimension lines. `finish` (optional) says where the end g-code leaves the plate after the last layer: `[{"heater": "bed" | "nozzle", "z": mm}]`, in the order it turns those heaters off, each `z` where the plate rests from then on. The printer reports no plate height, so the page reads a heater's target going to 0 as the cue. The answer's `toolpath` may be `null`.
 
 ```text
 GET <PRINTER_TOOLPATH_URL>?job=<the printer's job name>&printing=0|1
 {"job": "bracket_v3.gcode.3mf",
  "toolpath": {"layers": [0.2, 0.4, ...], "bounds": [x0, y0, z0, x1, y1, z1], "quantum": 100,
-              "bands": [{"z0": 0, "z1": 0.8, "loops": [[12500, 13000, 21500, 13000, ...]]}]}}
+              "bands": [{"z0": 0, "z1": 0.8, "loops": [[12500, 13000, 21500, 13000, ...]]}], "size": [90.4, 60.4, 57.2]}}
 ```
 
 **Power from Prometheus** (`PRINTER_POWER_*`): the page runs `GET <prometheus>/api/v1/query?query=<PRINTER_POWER_QUERY>` every minute and shows the first sample. The gauge shows a dash if the reading is more than 5 minutes old (by the age query, if one is set) or Prometheus hasn't answered for 5 minutes.
@@ -176,12 +179,12 @@ python3 -m http.server -d web 8094
 | URL | Shows |
 |---|---|
 | `printer.html?mock=1` | A print at 42 %, with every optional feature on |
-| `…&printer=<state>` | `printing`, `notice`, `alert`, `paused`, `fault`, `failed`, `finish`, `idle`, `offline` or `silent` (no service) |
+| `…&printer=<state>` | `printing`, `notice`, `alert`, `runout` (a spool too low to finish), `paused`, `fault`, `failed`, `finish`, `idle`, `offline` or `silent` (no service) |
 | `…&config=absent.json` | No extensions: the plain bar, no settings, no overlay, no power |
 | `…&boot=0` / `…&boot=loop` | Skip the power-on sequence, or replay it endlessly |
 | `…&accent=%23rrggbb` | Another frame colour |
 
-Without `mock`, these URL options override the configuration: `printerfeed`, `printervideo`, `printerplan`, `printertoolpath`, `printeroverlay=0`, `prom` and `config` (see [`web/config.js`](web/config.js)).
+Without `mock`, these URL options override the configuration: `printerfeed`, `printervideo`, `printerplan`, `printertoolpath`, `printeroverlay=0`, `printersharp=0` (the browser's own scaling of the picture), `prom` and `config` (see [`web/config.js`](web/config.js)).
 
 Before you commit, run `tools/check.sh`. It needs the static server above, `node`, `google-chrome` and `pip install websocket-client`. It checks JS syntax, boots the page in headless Chrome in each mock state with no console errors, checks that no text is under 17.4 px, and runs the node and Python unit tests. Take screenshots with `python3 tools/shot.py '<url>' out.png`.
 

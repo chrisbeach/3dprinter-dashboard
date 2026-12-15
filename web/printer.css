@@ -35,10 +35,23 @@
 #printer.shifted .cam.faulted ~ .gauges .gauge.fans { border-bottom-left-radius: 0; }
 #printer.shifted .gauge .trend { flex: none; height: 56px; }
 #printer .cam printer-stream, #printer .cam .still { display: block; width: 100%; height: 100%; }
+/* the picture drawn sharp over the player, zoomed as it is (printer-picture.js); until it has a frame, the player shows */
+/* placed on whole screen pixels by printer-picture.js, one canvas pixel to one screen pixel: never smoothed again */
+#printer .cam canvas.picture { position: absolute; left: 0; top: 0; transform-origin: 0 0; image-rendering: pixelated; pointer-events: none; display: none; }
+#printer .cam canvas.picture.shown { display: block; }
 /* the job's walls over the picture (printer-overlay.js): the whole box, as the walls still to come may stand above the
    moved picture */
 #printer .cam canvas.overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; display: none; }
 #printer .cam.overlaid canvas.overlay { display: block; }
+/* …and the job's size over them, as dimension lines (printer-screen.js drawDims), in picture px */
+#printer .cam svg.dims { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; display: none; overflow: hidden; }
+#printer .cam.overlaid svg.dims { display: block; }
+#printer .dims polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#printer .dims .halo polyline { stroke: #000; stroke-width: 7; opacity: 0.55; }
+#printer .dims .lines polyline { stroke: var(--accent); stroke-width: 2.5; }
+#printer .dims .fig rect { fill: var(--accent); stroke: #000; stroke-width: 3; }
+#printer .dims .fig text { font-size: 30px; fill: #000; text-anchor: middle; dominant-baseline: central; letter-spacing: 0.03em; font-variant-numeric: tabular-nums; }
+#printer .dims .fig tspan { font-size: 22px; }
 #printer .cam video { display: block; width: 100%; height: 100%; object-fit: cover; background: #000; }
 #printer .cam-label { position: absolute; z-index: 2; left: 22px; bottom: 14px; font-size: var(--fs-title); letter-spacing: 0.05em; color: var(--accent);
   text-shadow: 0 0 3px #000, 0 0 6px #000, 0 0 10px #000; }
@@ -135,6 +148,9 @@
 #printer .heat .now .edge { fill: #000; transform: translateX(-2px); }
 #printer .heat .now .line { fill: #fff; }
 #printer .heat .now.none { display: none; }
+#printer .heat .outs .edge { fill: #000; }
+#printer .heat .outs .line { fill: var(--red); } /* where a spool runs out (printer-logic.js spoolForecast) */
+#printer .heat .outs .past { fill: var(--red); opacity: 0.4; }
 
 /* the job's figures where the column has room for them: LAYER up beside the title (left of PRINTING, over the job's
    name), REMAINING and FINISH to the right of the percentage, on its baseline */
@@ -180,6 +196,11 @@
 #printer .tray.empty .name { color: var(--greypale); }
 #printer .tray.active .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--accent); }
 #printer .tray.active .remain { color: var(--accent); }
+/* a spool that runs out before the job ends (alarm), or has little to spare (warn): its ring and its words */
+#printer .tray[data-level="alarm"] { --warn: var(--red); }
+#printer .tray[data-level="warn"] { --warn: var(--amber); }
+#printer .tray[data-level] .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--warn); }
+#printer .tray[data-level] .remain { color: var(--warn); }
 
 /* the printer isn't heard from: the figures are blanks, never the last good ones */
 #printer.offline :is(.readout:not(.status) .value, .percent, .gauge:not(.power) .value, .chip) { color: var(--grey); }

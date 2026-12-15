@@ -1,7 +1,7 @@
 // The Printer screen (settings in printer.js, view in printer-logic.js): the chamber camera live on the left, the
 // heaters, fans and (when configured) the power draw under it, and any fault the printer raises captioned across the
 // foot of the picture in Bambu's own words (drawFaults); on the right the job — its state, progress, layer, time left
-// and when it ends — and the AMS's spools. While a job prints, and once it has printed, the title says so (PRINTING /
+// and when it ends — and the AMS's spools, each the job uses saying whether it will last (printer-logic.js spoolForecast). While a job prints, and once it has printed, the title says so (PRINTING /
 // PRINTED) and the state's block gives its room to the settings the job was sliced with (`setup`), which come with the
 // plan. The progress bar is a heat map of the job's layers when the plan service knows the job (printer.js PLAN,
 // HEAT), the plain pill otherwise.
@@ -11,7 +11,7 @@
 import * as CFG from './printer.js';
 import { MOCK_SOURCE } from './config.js';
 import { printerView, settingsChips, machineChips, feedLive, historySeries, heatBar } from './printer-logic.js';
-import { cameraPose, plateDrop, pictureView, wallMesh } from './printer-camera.js';
+import { cameraPose, plateDrop, pictureView, wallMesh, dimensions } from './printer-camera.js';
 import { KioskStream } from './stream.js';
 import { sparkPoints, pointsAttr, areaAttr } from './spark.js';
 
@@ -114,6 +114,8 @@ export function createPrinter(root, cfg, params) {
   const cam = el('div', 'cam', panel);
   const picture = el('div', 'cam-picture', cam); // the player, zoomed in on the job and moved down while its walls reach above the plate (syncOverlay)
   picture.style.transition = `transform ${OVERLAY.shiftSeconds}s linear`;
+  const dims = svgEl('svg', 'dims', cam); // the job's size, as dimension lines over its walls (drawDims)
+  let dimsKey = '';
   const camStatus = el('div', 'cam-status', cam);
   el('div', 'cam-label', cam).textContent = 'CHAMBER CAMERA';
   const camFaults = el('div', 'cam-faults', cam); // the printer's faults in Bambu's words, across the foot of the picture
@@ -190,6 +192,17 @@ export function createPrinter(root, cfg, params) {
     Object.assign(el(clip ? 'video' : 'img', 'still', picture), clip ? { src: still, muted: true, loop: true, autoplay: true, playsInline: true } : { src: still });
   }
 
+  // the picture drawn sharp over the player (printer-picture.js), unless `?printersharp=0` or the browser has no WebGL 2:
+  // then the player's own picture, scaled by its CSS transform, is what shows
+  let sharp = null;
+  if (params.get('printersharp') !== '0') {
+    import('./printer-picture.js').then(({ createPicture }) => {
+      sharp = createPicture(cam, picture, CAMERA, () => viewAt(performance.now()), () => state.player?.video ?? picture.querySelector('.still'));
+      if (!sharp) console.warn('printer picture: no WebGL 2, the player scales the picture');
+      sharp?.setActive(state.shown);
+    }).catch((err) => console.warn('printer picture failed', err));
+  }
+
   function setPlayer(on) {
     if (on && !state.player && videoUrl) {
       state.player = document.createElement('printer-stream');
@@ -259,12 +272,14 @@ export function createPrinter(root, cfg, params) {
       + `<g class="rules">${b.rules.map((r) => rect(r.x - 0.5, r.tall ? 0 : h - 8, 1, r.tall ? h : 8, '')).join('')}</g>`
       + `<rect class="veil" y="0" height="${h}" fill="${HEAT.track}" opacity="${1 - HEAT.ahead}"/>`
       + `<g class="nums done" clip-path="url(#heat-done)">${nums}</g><g class="nums ahead" clip-path="url(#heat-ahead)">${nums}</g>`
+      + `<g class="outs"></g>`
       + `<g class="now"><rect class="edge" y="0" width="7" height="${h}"/><rect class="line" y="0" width="3" height="${h}"/></g>`;
     Object.assign(heat, { plan: p, w, h, veil: heatSvg.querySelector('.veil'), done: heatSvg.querySelector('#heat-done rect'),
-      ahead: heatSvg.querySelector('#heat-ahead rect'), now: heatSvg.querySelector('.now') });
+      ahead: heatSvg.querySelector('#heat-ahead rect'), now: heatSvg.querySelector('.now'), outs: heatSvg.querySelector('.outs'), outsKey: '' });
   }
 
-  /** The bar: the heat map of the job's layers (job.bar {plan, along, done}) with a line at now, or the plain pill. */
+  /** The bar: the heat map of the job's layers (job.bar {plan, along, done, outs}) with a line at now and a red one
+   *  where each spool that runs out does (outs: 0…1 along the bar), or the plain pill. */
   function drawHeat(b) {
     const w = bar.clientWidth, h = bar.clientHeight;
     const on = !!b && w > 0 && h > 0; // no size: the screen is not up — drawn when it next shows
@@ -279,6 +294,13 @@ export function createPrinter(root, cfg, params) {
     heat.ahead.setAttribute('width', w - upto);
     heat.now.setAttribute('transform', `translate(${upto - 1.5} 0)`);
     heat.now.classList.toggle('none', b.done);
+    const outs = b.outs.map((o) => Math.round((w * o) / HEAT.grid) * HEAT.grid), key = outs.join();
+    if (key !== heat.outsKey) {
+      heat.outsKey = key;
+      // the bar past the first of them tinted: the job will not get there on what is loaded
+      heat.outs.innerHTML = (outs.length ? `<rect class="past" x="${Math.min(...outs)}" y="0" width="${w - Math.min(...outs)}" height="${h}"/>` : '')
+        + outs.map((x) => `<rect class="edge" x="${x - 3.5}" y="0" width="7" height="${h}"/><rect class="line" x="${x - 1.5}" y="0" width="3" height="${h}"/>`).join('');
+    }
   }
 
   const setReadout = (ro, value, note = '') => { ro.value.textContent = value; ro.note.textContent = note; };
@@ -295,6 +317,28 @@ export function createPrinter(root, cfg, params) {
     const { from, to, since } = overlay.drop;
     return to == null ? 0 : from + (to - from) * Math.min(1, (t - since) / (OVERLAY.shiftSeconds * 1000));
   };
+
+  /** The job's width, depth and height as dimension lines over the walls (printer-camera.js dimensions), placed as the
+   *  walls are for the frame just drawn (`now` {drop, view}: the overlay's) — through the lens, then zoomed and moved
+   *  with the picture, the figures upright and the size they are at any zoom. Redrawn only when something moved. */
+  function drawDims(now) {
+    const tp = overlay.toolpath, w = cam.clientWidth, h = cam.clientHeight;
+    const W = CAMERA.size[0], H = (W * h) / w, { zoom, x, y } = now.view; // picture px across the box, as the overlay's
+    const key = tp?.size && w ? [tp.job, now.drop.toFixed(2), zoom.toFixed(3), x.toFixed(1), y.toFixed(1), h].join('|') : '';
+    if (key === dimsKey) return;
+    dimsKey = key;
+    if (!key) { dims.replaceChildren(); return; }
+    dims.setAttribute('viewBox', `0 0 ${W} ${H.toFixed(1)}`);
+    const at = ([u, v]) => `${(u * zoom + x).toFixed(1)},${(v * zoom + y).toFixed(1)}`;
+    const lines = dimensions(CAMERA, pose, tp, now.drop, OVERLAY.dims);
+    const strokes = lines.map((d) => `<polyline points="${d.line.map(at).join(' ')}"/>${d.ticks.map(([a, b]) => `<polyline points="${at(a)} ${at(b)}"/>`).join('')}`).join('');
+    dims.innerHTML = `<g class="halo">${strokes}</g><g class="lines">${strokes}</g>`
+      + lines.map((d) => `<g class="fig" transform="translate(${at(d.mid)})"><rect/><text>${d.mm.toFixed(1)}<tspan> MM</tspan></text></g>`).join('');
+    for (const fig of dims.querySelectorAll('.fig')) { // each figure on a pill just wider than it
+      const tw = fig.querySelector('text').getComputedTextLength(), ph = OVERLAY.dims.pill;
+      Object.entries({ x: -(tw + ph) / 2, y: -ph / 2, width: tw + ph, height: ph, rx: ph / 2 }).forEach(([k, v]) => fig.firstChild.setAttribute(k, v.toFixed(1)));
+    }
+  }
 
   /** Ask the plan service for the walls of the job `want` ({job, printing} | null) as syncPlan asks for its plan: once per job,
    *  again every OVERLAY.retrySeconds while a printing job has none; dropped the moment they are not this job's. */
@@ -351,7 +395,8 @@ export function createPrinter(root, cfg, params) {
       overlay.loading = true;
       (async () => {
         overlay.view ??= await (await import('./printer-overlay.js')).createOverlay(cam, CAMERA, pose, OVERLAY,
-          () => { const t = performance.now(), d = dropAt(t); return { drop: d, now: Math.min(d, overlay.toolpath?.bounds[5] ?? d), view: viewAt(t) }; });
+          () => { const t = performance.now(), d = dropAt(t); return { drop: d, now: Math.min(d, overlay.toolpath?.bounds[5] ?? d), view: viewAt(t) }; },
+          drawDims);
         overlay.view.set(overlay.walls, overlay.toolpath.bounds);
       })().catch((err) => console.warn('printer overlay failed', err)).finally(() => { overlay.loading = false; if (state.shown) render(); });
     }
@@ -447,6 +492,7 @@ export function createPrinter(root, cfg, params) {
     amsTrays.replaceChildren(...(v.ams?.trays ?? []).map((t) => {
       const cell = document.createElement('div');
       cell.className = `tray${t.empty ? ' empty' : ''}${t.active ? ' active' : ''}`;
+      if (t.level) cell.dataset.level = t.level; // its spool runs out before the job ends (alarm), or nearly (warn)
       if (t.colour) { cell.style.setProperty('--spool', t.colour); cell.style.setProperty('--ink', t.ink); }
       el('div', 'swatch', cell).textContent = t.label;
       el('div', 'name', cell).textContent = t.name;
@@ -464,7 +510,7 @@ export function createPrinter(root, cfg, params) {
     setPower(reading) { Object.assign(state.power, reading); },
     render,
     /** The page is shown (or hidden): the camera plays and the overlay shimmers only while it is. */
-    setShown(on) { state.shown = on; render(); },
+    setShown(on) { state.shown = on; sharp?.setActive(on); render(); },
     /** Every 250 ms (the page's clock): a feed gone silent turns the screen to NO LINK, and the camera's note follows the picture. */
     tick() {
       if (!state.shown) return;
@@ -472,5 +518,6 @@ export function createPrinter(root, cfg, params) {
       else if (state.player) camStatus.textContent = playing() ? '' : 'ACQUIRING SIGNAL';
     },
     feed, // DevTools / tests
+    picture: () => sharp, // DevTools / tools: printer-picture.js's, or null
   };
 }

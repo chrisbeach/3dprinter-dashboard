@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Unit tests for web/printer-camera.js — plain node asserts:  node tools/test_printer_camera.mjs
 import assert from 'node:assert/strict';
-import { rotation, cameraPose, project, plateDrop, jobBox, pictureView, wallMesh } from '../web/printer-camera.js';
+import { rotation, cameraPose, project, plateDrop, jobBox, pictureView, wallMesh, dimensions } from '../web/printer-camera.js';
 import { mockToolpath } from '../web/printer-mock.js';
+import { CAMERA } from '../web/printer.js';
 
 let n = 0;
 const test = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -118,6 +119,23 @@ test('wallMesh: a quad per edge per band, long edges split, facings square to th
   assert.deepEqual([...m.normal.slice(2 * 2, 2 * 2 + 2)].map((v) => Math.round(v * 1e6) / 1e6), [0, -1]);
   const mock = wallMesh(mockToolpath());
   assert.ok(mock.count > 0 && mock.index.length % 3 === 0 && Math.max(...mock.index) < mock.count);
+});
+
+test('dimensions: width and depth out from the sides nearest the camera, height up the far corner, through the lens', () => {
+  const pose = cameraPose(CAMERA), tp = mockToolpath(), opts = { gap: 8, tick: 5, steps: 16 };
+  assert.deepEqual(tp.size, [90, 60, 57.2]);
+  const d = dimensions(CAMERA, pose, tp, 24, opts);
+  assert.deepEqual(d.map((l) => [l.axis, l.mm]), [['x', 90], ['y', 60], ['z', 57.2]]);
+  const [x0, y0, , x1, y1, z1] = tp.bounds, zb = -24;
+  assert.ok(pose.eye[0] < x0 && pose.eye[1] < y0, 'the camera is in front of the job and to its left: its nearest corner is (x0, y0)');
+  const at = (p) => project(CAMERA, pose, p);
+  assert.deepEqual(d[0].line[0], at([x0, y0 - 8, zb])); assert.deepEqual(d[0].line.at(-1), at([x1, y0 - 8, zb]));
+  assert.deepEqual(d[1].line[0], at([x0 - 8, y0, zb])); assert.deepEqual(d[1].line.at(-1), at([x0 - 8, y1, zb]));
+  assert.deepEqual(d[2].line[0], at([x1 + 8, y0 - 8, zb])); assert.deepEqual(d[2].line.at(-1), at([x1 + 8, y0 - 8, z1 - 24]));
+  assert.equal(d[0].line.length, 17); assert.deepEqual(d[0].mid, d[0].line[8]);
+  assert.deepEqual(d[0].ticks[0], [at([x0, y0 - 10.5, zb]), at([x0, y0 - 5.5, zb])], 'a tick across each end');
+  assert.deepEqual(d[0].line[4], at([x0 + (x1 - x0) / 4, y0 - 8, zb]), 'each point through the lens: the line bends as the edge does');
+  assert.deepEqual(dimensions(CAMERA, pose, { ...tp, size: undefined }, 24, opts), [], 'an older plan service: no size, no lines');
 });
 
 console.log(`${n} printer camera tests passed`);

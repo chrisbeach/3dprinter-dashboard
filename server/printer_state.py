@@ -19,6 +19,7 @@ FAULT_PAUSE_STAGES = frozenset({6, 17, 20, 21, 23, 26, 27, 28, 32, 33, 34, 35})
 AIRDUCT_FANS = {1: 'part', 2: 'aux', 3: 'chamber'}
 TRAY_NONE = 255      # ams.tray_now: nothing loaded
 TRAY_EXTERNAL = 254  # ...or the external spool
+HT_FIRST = 128       # an AMS HT's id, and its one slot's number (an AMS's four are its id * 4 + 0..3)
 
 
 def merge(report, delta):
@@ -92,13 +93,26 @@ def _tray(tray, slot):
     material = tray.get('tray_type') or ''
     if not material:
         return {'slot': slot, 'empty': True}
-    remain = num(tray.get('remain'))
+    remain, grams, weight = num(tray.get('remain')), num(tray.get('remain_g')), num(tray.get('tray_weight'))
+    known = remain is not None and remain >= 0  # −1: a spool without a tag, whose AMS cannot tell
+    if not known or grams is None or grams < 0:
+        grams = None
+    elif weight and weight > 0:
+        # the AMS's two estimates of what is left can disagree (a 500 g spool read 43% and 433 g): the fewer grams
+        grams = min(grams, round(remain / 100 * weight))
     return {
         'slot': slot, 'empty': False, 'material': material,
         'name': tray.get('tray_sub_brands') or material,
         'colour': _colour(tray.get('tray_color')),
-        'remain': int(remain) if remain is not None and remain >= 0 else None,  # −1: a spool without a tag
+        'remain': int(remain) if known else None,
+        'grams': grams,  # what is left, in grams: the AMS's own estimate
     }
+
+
+def _slot(n):
+    """A slot's number as the printer gives it (an AMS's 0–63, an AMS HT's 128–254, the external spool's 254), or None
+    for anything else (65535: a filament the job does not map to a slot)."""
+    return int(n) if n is not None and (0 <= n < 64 or HT_FIRST <= n <= TRAY_EXTERNAL) else None
 
 
 def _ams(p):
@@ -108,16 +122,19 @@ def _ams(p):
     units = []
     for unit in block.get('ams') or []:
         index = int(num(unit.get('id')) or 0)
+        first = index if index >= HT_FIRST else index * 4  # an AMS HT (ids from 128) has one slot, numbered as the unit
         units.append({
             'id': index,
             'humidity': num(unit.get('humidity_raw')),  # % RH (`humidity` is the 1–5 icon level)
             'temp': num(unit.get('temp')),
             'drying': (num(unit.get('dry_time')) or 0) > 0,
             'dry_minutes': num(unit.get('dry_time')) or 0,
-            'trays': [_tray(t, index * 4 + int(num(t.get('id')) or 0)) for t in unit.get('tray') or []],
+            'trays': [_tray(t, first + int(num(t.get('id')) or 0)) for t in unit.get('tray') or []],
         })
     external = [_tray(t, TRAY_EXTERNAL) for t in p.get('vir_slot') or []]
-    return {'active': active, 'units': units, 'external': external[0] if external else None}
+    mapping = [_slot(num(m)) for m in p.get('mapping') or []]
+    return {'active': active, 'units': units, 'external': external[0] if external else None,
+            'mapping': mapping}  # the job's filaments (its T0, T1...) → the slots that feed them, None for one unmapped
 
 
 def hms_code(attr, code):

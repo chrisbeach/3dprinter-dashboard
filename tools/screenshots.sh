@@ -39,6 +39,7 @@ if not r.get("ready") or r.get("errors"): sys.exit("%s: ready=%s errors=%s" % (s
 
 shot "printer=printing&$CAMERA" "$OUT/printing.png"
 shot "printer=fault&$CAMERA" "$OUT/fault.png"
+shot "printer=runout&$CAMERA" "$OUT/runout.png"
 shot "config=absent.json&printer=printing&printerstill=/docs/example/chamber.webm" "$OUT/no-extensions.png"
 shot "printer=printing&printerstill=$CLIP/c0001.jpg&printertoolpath=/docs/example/toolpath.json&printerlayer=48" "$TMP/l.png" --wait 5 --frames "$FRAMES" --interval 0 --frame-eval "$STEP"
 shot "$CAMERA" "$TMP/f.png" --wait 0.2 --frames 24 --interval 0.12

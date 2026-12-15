@@ -42,10 +42,13 @@ export const HEAT = { slow: '#e04038', mid: '#f6bc32', fast: '#30b256', prep: '#
 // picture moves down — at most `maxShift` of its height — until the job's top is `margin` picture px clear of the
 // frame's top. The view eases over `shiftSeconds` as the plate drops (printer-camera.js pictureView). `printed`: what is already
 // printed is drawn at this share of the rest (the real part shows through); `dim`: how much the glow darkens the
-// picture behind it. `?printeroverlay=0` leaves it off.
+// picture behind it. `dims`: the job's size (the toolpath's `size`) drawn over it as dimension lines — width and depth
+// `gap` mm out from its sides at the plate, height up its far corner, a `tick` mm stroke across each end, each figure
+// on a pill `pill` picture px tall (printer-camera.js dimensions). `?printeroverlay=0` leaves it all off.
 export const OVERLAY = { retrySeconds: 60, timeoutSeconds: 40,
   colour: ACCENT, gridMm: 10, scanSeconds: 7, printed: 0.22, dim: 0.18, fps: 30,
-  margin: 40, maxShift: 0.6, fill: 0.6, maxZoom: 2.5, shiftSeconds: 4 };
+  margin: 40, maxShift: 0.6, fill: 0.6, maxZoom: 2.5, shiftSeconds: 4,
+  dims: { gap: 8, tick: 5, pill: 40 } };
 // The chamber camera as a lens (printer-camera.js): OpenCV's fisheye model — focal lengths f, centre c (picture px),
 // k1–k4 — and where it sits: r (rotation vector) and t (mm) take a point in the printer's world (the g-code's x, y; z up
 // from the nozzle's plane) into the camera's frame. These defaults were fitted on an H2S chamber camera by
@@ -110,6 +113,12 @@ export const TEMPS = [
 // `target` °C. Newton's cooling towards `ambient` (the room's air; the bed never quite gets there), its rate fitted to
 // the bed's own last `windowSeconds` of falling readings — once it has fallen for `minSeconds` and by `minDrop` °C;
 // before that, ESTIMATING. Refitted on every reading, so the figure corrects itself as the bed nears the target.
+// Will each spool last the job? The plan's `filament` (grams of each of the job's filaments used by each layer's start,
+// from its g-code) against what the AMS says is left on the spool the printer feeds it from: a spool that runs out
+// says when, in red, and is marked on the progress bar; one with less than `tightGrams` (or `tightShare` of what the
+// job still needs) to spare says how little, in amber — the AMS's figure is its own estimate. Otherwise a spool the
+// job uses says how much it still needs. A filament with under `minGrams` still to use is done with.
+export const SPOOLS = { tightGrams: 15, tightShare: 0.1, minGrams: 0.5 };
 export const COOL = { target: 30, ambient: 21, windowSeconds: 600, minSeconds: 120, minDrop: 2 };
 export const FAN_COLOUR = '#cfa6e3';
 // The power gauge, when config.json names a Prometheus query for it (config.js `power`): its label and unit come from

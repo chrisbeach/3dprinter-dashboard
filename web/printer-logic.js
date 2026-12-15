@@ -107,16 +107,76 @@ export function heatBar(plan, width, heat, measure) {
   return bar;
 }
 
+// ---- the spools: will each last the job? The plan's `filament` [{filament, grams}]: for each of the job's filaments
+// (its T0, T1…), grams[k] the grams it has used by starts[k] — by the start of layer k + 1, the last by the job's end.
+
+/** Grams of one filament used by plan minute `t`: its figures joined in straight lines, from none at the job's start. */
+export function usedBy(starts, grams, t) {
+  if (t <= starts[0]) return starts[0] > 0 ? (grams[0] * Math.max(0, t)) / starts[0] : grams[0];
+  if (t >= starts.at(-1)) return grams.at(-1);
+  let lo = 0, hi = starts.length - 1; // starts[lo] < t <= starts[hi]
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (starts[mid] < t) lo = mid; else hi = mid; }
+  const span = starts[hi] - starts[lo];
+  return grams[lo] + (span > 0 ? ((grams[hi] - grams[lo]) * (t - starts[lo])) / span : 0);
+}
+
+/** When the filament's use first reaches `target` grams: {minute (plan minutes, never before t0), layer (from 1; 0 in
+ *  the preparation)}, or null if the job never uses that much. */
+export function reachedAt(starts, grams, target, t0) {
+  for (let k = 0; k < grams.length; k++) {
+    if (grams[k] < target) continue;
+    const [g0, m0] = k ? [grams[k - 1], starts[k - 1]] : [0, 0];
+    const minute = m0 + (grams[k] > g0 ? ((starts[k] - m0) * (target - g0)) / (grams[k] - g0) : 0);
+    return { minute: Math.max(minute, t0), layer: k };
+  }
+  return null;
+}
+
+/**
+ * Will each spool the job feeds from last it? plan: with `filament` (above); ams: the service's (its `mapping`: the
+ * job's filaments → the slots feeding them, and each tray's `grams` left); `t` the plan minute the job is at; cfg
+ * printer.js SPOOLS. → Map slot → {need (grams still to use), left (grams on the spool, null when the AMS can't tell),
+ * level: 'short' (it runs out: `out` {minute, layer} when), 'tight' (less than cfg.tightGrams or cfg.tightShare of the
+ * need to spare: the AMS's figure is an estimate), 'ok', or null (left unknown)}. A filament the printer maps to no
+ * slot is left out — unless the job has only the one, which is the slot feeding now. Empty without the plan's figures.
+ */
+export function spoolForecast(plan, ams, t, cfg) {
+  const out = new Map();
+  if (!plan?.filament || t == null) return out;
+  const feeds = new Map(); // slot → its grams by each start: two of the job's filaments on one spool add up
+  for (const f of plan.filament) {
+    const slot = ams?.mapping?.[f.filament] ?? (plan.filament.length === 1 ? ams?.active ?? null : null);
+    if (slot == null) continue;
+    const sum = feeds.get(slot);
+    feeds.set(slot, sum ? sum.map((g, k) => g + f.grams[k]) : f.grams);
+  }
+  const trays = [...(ams.units ?? []).flatMap((u) => u.trays), ...(ams.external ? [ams.external] : [])];
+  for (const [slot, grams] of feeds) {
+    const used = usedBy(plan.starts, grams, t), need = Math.max(0, grams.at(-1) - used);
+    if (need < cfg.minGrams) continue; // done with this one
+    const left = trays.find((x) => x.slot === slot && !x.empty)?.grams ?? null;
+    const level = left == null ? null : need > left ? 'short' : left - need < Math.max(cfg.tightGrams, cfg.tightShare * need) ? 'tight' : 'ok';
+    out.set(slot, { need, left, level, out: level === 'short' ? reachedAt(plan.starts, grams, used + left, t) : null });
+  }
+  return out;
+}
+
 function heater(t) {
   if (!t || t.now == null) return null;
   return { value: whole(t.now), note: t.target > 0 ? `TARGET ${whole(t.target)} °C` : 'HEATER OFF', heating: t.target > 0 && t.now < t.target - 2 };
 }
 
-function tray(t, active) {
+/** A tray as the AMS row shows it; `f` its spoolForecast entry while the job uses it, `outClock` (now, minutes) → when
+ *  it runs out on the wall clock. `level`: the forecast's short (alarm) or tight (warn), else ''. */
+function tray(t, active, f, outClock) {
   const label = t.slot === TRAY_EXTERNAL ? 'EXT' : String((t.slot % 4) + 1);
-  if (t.empty) return { label, empty: true, active: false, name: 'EMPTY', remain: '', colour: null };
-  return { label, empty: false, active: t.slot === active, name: t.name, colour: t.colour, ink: t.colour ? inkOn(t.colour) : '#000',
-    remain: t.slot === active ? 'FEEDING' : t.remain != null ? `${t.remain}% LEFT` : '' };
+  if (t.empty) return { label, empty: true, active: false, name: 'EMPTY', remain: '', colour: null, level: '' };
+  const g = (v) => `${Math.max(1, Math.round(v))} G`;
+  const remain = f?.level === 'short' ? (f.out ? `RUNS OUT ${outClock(f.out.minute)}` : 'TOO LITTLE')
+    : f?.level === 'tight' ? `${g(f.left - f.need)} SPARE`
+      : f ? `NEEDS ${g(f.need)}` : t.slot === active ? 'FEEDING' : t.remain != null ? `${t.remain}% LEFT` : '';
+  return { label, empty: false, active: t.slot === active, name: t.name, colour: t.colour, ink: t.colour ? inkOn(t.colour) : '#000', remain,
+    level: f?.level === 'short' ? 'alarm' : f?.level === 'tight' ? 'warn' : '' };
 }
 
 /** A setting the job's objects override (the plan service's `objects` {key: [values]}) → the cell's note: OBJECTS 0.12. */
@@ -229,6 +289,13 @@ export function printerView(feed, now, cfg) {
   // where the job is on its plan: its end once it is over; else by the countdown, or failing that the printer's percentage
   const along = !plan ? null : done ? 1 : planPosition(plan, j.remaining, j.layer) ?? (percent == null ? null : percent / 100);
   const each = s.printing && plan ? layerMinutes(plan, j.layer) : null;
+  // the spools: will each last the job? Only while it prints and its place on the plan is known
+  const tNow = s.printing && plan && along != null ? along * plan.starts.at(-1) : null;
+  const spools = s.printing ? spoolForecast(plan, s.ams, tNow, cfg.SPOOLS) : new Map();
+  // a plan minute → the wall clock: the plan's minutes run at the pace of the printer's own countdown
+  const planLeft = plan && tNow != null ? plan.starts.at(-1) - tNow : 0;
+  const rate = j.remaining > 0 && planLeft > 0 ? j.remaining / planLeft : 1;
+  const outClock = (minute) => finishAt(now, (minute - tNow) * rate);
   const running = s.printing && j.state === 'RUNNING';
   const stateTitle = cfg.SCREEN.stateTitles[j.state] ?? null; // PRINTING / PRINTED: the title says it, the settings take the status block's room
   const job = {
@@ -239,7 +306,8 @@ export function printerView(feed, now, cfg) {
     layer: !idle && j.layers ? `${whole(j.layer ?? 0)} / ${whole(j.layers)}` : '—',
     pace: each ? `${pace(each)} EACH` : '',
     stage: running ? stage : '',
-    bar: plan && along != null ? { plan, along, done } : null,
+    // where a spool runs out, on the bar
+    bar: plan && along != null ? { plan, along, done, outs: [...spools.values()].filter((f) => f.out).map((f) => f.out.minute / plan.starts.at(-1)) } : null,
     speed: speed ?? '—',
   };
   const unit = s.ams.units[0] ?? null; // one AMS on this printer; a second would want a second row
@@ -253,7 +321,7 @@ export function printerView(feed, now, cfg) {
     ams: {
       title: unit ? [unit.humidity != null ? `${whole(unit.humidity)}% RH` : null, unit.temp != null ? `${whole(unit.temp)} °C` : null,
         unit.drying ? `DRYING ${duration(unit.dry_minutes)}` : null].filter(Boolean).join(' · ') : 'NOT FITTED',
-      trays: trays.map((t) => tray(t, s.ams.active)),
+      trays: trays.map((t) => tray(t, s.ams.active, spools.get(t.slot), outClock)),
     },
     nozzle: s.nozzle.diameter != null ? { value: `${s.nozzle.diameter} MM`, note: NOZZLES[s.nozzle.type.slice(0, 2)] ?? s.nozzle.type } : null,
     faults,

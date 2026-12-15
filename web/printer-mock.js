@@ -1,15 +1,17 @@
 // The Printer screen's `?mock` feed (no service, no camera): `?printer=printing` (the default) | notice (printing, with
-// two of the printer's notices up) | alert (printing, with an alert from an external tool up) | paused (by hand) |
+// two of the printer's notices up) | alert (printing, with an alert from an external tool up) | runout (printing, its
+// spool too low to finish the job) | paused (by hand) |
 // fault (paused by the printer over a fault) | failed | finish | idle | offline | silent. The same shape as the
 // service's events. Also the plan service's answers (plan, settings, toolpath) and a Prometheus that
 // answers the power figure (config.js MOCK_CONFIG).
 
-const tray = (slot, material, name, colour, remain) => ({ slot, empty: false, material, name, colour, remain });
+const tray = (slot, material, name, colour, remain, grams = remain == null ? null : remain * 10) => ({ slot, empty: false, material, name, colour, remain, grams });
 
 const JOB = 'enclosure_lid_v3.gcode.3mf';
 // The mock job's plan, as the plan service would answer (printer.js PLAN): 5 minutes of getting ready, three solid
 // floor layers of 6 minutes, 116 quick ones, then the part widens — and four solid layers near the top. Layer 120
-// starts 69.4 minutes in, where the mock's printing job is (95 of its 164 minutes left).
+// starts 69.4 minutes in, where the mock's printing job is (95 of its 164 minutes left). Its one filament (T0, fed
+// from slot 2) is used at an even 0.6 g a minute of printing: 94.4 g in all.
 const PLAN = (() => {
   const starts = [5], slowness = [];
   for (let n = 1; n <= 286; n++) {
@@ -17,7 +19,8 @@ const PLAN = (() => {
     starts.push(Math.round((starts.at(-1) + minutes) * 1000) / 1000);
     slowness.push(slow);
   }
-  return { job: JOB, first: starts.at(-1) - 0.5, starts, slowness };
+  const grams = starts.map((m) => Math.round((m - starts[0]) * 0.6 * 100) / 100);
+  return { job: JOB, first: starts.at(-1) - 0.5, starts, slowness, filament: [{ filament: 0, grams }] };
 })();
 
 // …and its settings, as the plan service would answer them with the plan (printer.js SETTINGS).
@@ -42,7 +45,8 @@ export function mockPrinter(kind, now) {
   if (kind === 'silent') return { state: null, history: null, plan: null, settings: null };
   const faults = FAULTS[kind] ?? {};
   const alert = kind === 'alert' ? 'bracket_v2 is printing, but bracket_v3 replaced it (bracket_v3.gcode.3mf). Cancel it if that was not meant.' : null;
-  if (kind === 'notice' || kind === 'alert') kind = 'printing';
+  const runout = kind === 'runout';
+  if (kind === 'notice' || kind === 'alert' || runout) kind = 'printing';
   const faultPause = kind === 'fault'; // as the printer reported that one: PAUSE, the job's error raised, no stage
   if (faultPause) kind = 'paused';
   const printing = ['printing', 'paused'].includes(kind);
@@ -63,8 +67,10 @@ export function mockPrinter(kind, now) {
     ams: {
       active: printing ? 1 : null,
       units: [{ id: 0, humidity: 18, temp: 31.5, drying: false, dry_minutes: 0, trays: [
-        tray(0, 'PLA', 'PLA Matte', '#f4f1e8', 80), tray(1, 'PETG', 'PETG Basic', '#2f6fd0', 64), tray(2, 'ASA', 'ASA', '#30343b', null), { slot: 3, empty: true }] }],
+        tray(0, 'PLA', 'PLA Matte', '#f4f1e8', 80), tray(1, 'PETG', 'PETG Basic', '#2f6fd0', runout ? 3 : 64, runout ? 34 : undefined),
+        tray(2, 'ASA', 'ASA', '#30343b', null), { slot: 3, empty: true }] }],
       external: { slot: 254, empty: true },
+      mapping: [1], // the job's one filament, from slot 2
     },
     nozzle: { diameter: 0.4, type: 'HS01' }, wifi: -38,
     faults: Object.keys(faults),
@@ -95,7 +101,7 @@ export function mockToolpath() {
   loop.push(loop[0], loop[1]);
   const bands = [];
   for (let i = 0; i < layers.length; i += 4) bands.push({ z0: i ? layers[i - 1] : 0, z1: layers[Math.min(i + 3, layers.length - 1)], loops: [loop] });
-  return { layers, bounds: [x0, y0, 0, x1, y1, layers.at(-1)], quantum: q, bands };
+  return { layers, bounds: [x0, y0, 0, x1, y1, layers.at(-1)], quantum: q, bands, size: [x1 - x0, y1 - y0, layers.at(-1)] };
 }
 
 /** A Prometheus for the power figure (config.js `power`): a steady 10 W, its age query 20 s. */

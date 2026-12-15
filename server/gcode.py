@@ -5,6 +5,7 @@ Pure functions of the file's bytes, no I/O; `read_sent` opens the 3MF zip.
   walls(gcode)     the job's outer walls, thinned into bands: the camera hologram (GET /printer/toolpath)
   finish(gcode)    where the end g-code leaves the plate as it turns the heaters off: the hologram after the last layer
   plan(gcode)      when each layer starts, from the slicer's countdown: the progress bar's heat map (GET /printer/plan)
+  filament_use(gcode)  how many grams of each filament the job has used by each layer's start: the spools' forecast
   slowness(plan)   each layer's place on the heat map's scale
   settings(...)    the key slicer settings: the page's SLICED AS chips (GET /printer/plan)
 
@@ -33,6 +34,7 @@ _FEATURE = '; FEATURE: '
 _Z_HEIGHT = '; Z_HEIGHT: '
 _LAYER_HEIGHT = '; LAYER_HEIGHT: '
 _WORD = re.compile(r'([XYZEIJR])(-?[\d.]+)')
+_OUTER_LINE = re.compile(r'^; outer_wall_line_width = ([\d.]+)', re.M)
 
 
 class Layer:
@@ -166,7 +168,10 @@ def walls(gcode):
     """Sliced g-code (bytes or text) -> the job's walls for the page, or None when it has no outer walls:
     {"layers": [each layer's top z, mm], "bounds": [x0, y0, z0, x1, y1, z1] (mm),
      "quantum": QUANTUM, "bands": [{"z0", "z1", "loops": [[x, y, x, y...] in 1/QUANTUM mm]}],
-     "finish": finish(gcode)}.
+     "size": [width, depth, height] (mm): the part as Studio measures it, "finish": finish(gcode)}.
+
+    `bounds` run along the middle of the outer walls, where the nozzle goes; the part's own faces are half a wall
+    line further out on each side, so `size` adds one outer-wall line width (`outer_wall_line_width`) across.
 
     A tall part has hundreds of layers and a quarter of a million wall moves, too many to send a page, so the walls
     are thinned into bands: runs of layers `step` mm or so deep, each drawn with the loops of the layer at its middle,
@@ -193,6 +198,8 @@ def walls(gcode):
         step *= 1.4
     xs = [p[0] for l in walled for loop in l.loops for p in loop]
     ys = [p[1] for l in walled for loop in l.loops for p in loop]
+    line = _OUTER_LINE.search(gcode)
+    line = float(line.group(1)) if line else 0.0
     return {
         'layers': [round(l.z, 3) for l in layers],
         'bounds': [round(min(xs), 2), round(min(ys), 2), round(walled[0].z - walled[0].height, 3),
@@ -201,6 +208,8 @@ def walls(gcode):
         'bands': [{'z0': round(z0, 3), 'z1': round(z1, 3),
                    'loops': [[round(c * QUANTUM) for p in loop for c in p] for loop in loops]}
                   for z0, z1, loops in picked if loops],
+        'size': [round(max(xs) - min(xs) + line, 2), round(max(ys) - min(ys) + line, 2),
+                 round(top - (walled[0].z - walled[0].height), 2)],
         'finish': finish(gcode),
     }
 
@@ -309,11 +318,80 @@ def slowness(p):
     return tuple(min(1.0, max(0.0, math.log(max(d, 1e-6) / quick) / span)) for d in durations)
 
 
-def plan_answer(p):
-    """A Plan as GET /printer/plan sends it, or None."""
+def plan_answer(p, use=None):
+    """A Plan as GET /printer/plan sends it, or None; with `use` (filament_use's answer, when it has a figure for each
+    of the plan's starts) as "filament"."""
     if p is None:
         return None
-    return {'first': p.first, 'starts': list(p.starts), 'slowness': [round(s, 3) for s in slowness(p)]}
+    answer = {'first': p.first, 'starts': list(p.starts), 'slowness': [round(s, 3) for s in slowness(p)]}
+    if use and all(len(u['grams']) == len(p.starts) for u in use):
+        answer['filament'] = use
+    return answer
+
+
+# ---- the spools: how much of each filament the job uses, layer by layer
+
+_TOTAL_GRAMS = re.compile(rb'^; total filament weight \[g\] : ([\d.,]+)', re.M)
+_FLUSH = re.compile(rb' L([\d.]+)')
+_TOOL = re.compile(rb'T(\d+)$')
+_E = re.compile(rb' E(-?[\d.]+)')
+GRAMS_PER_MM = 1.24 * math.pi * 0.0875 ** 2 / 10  # PLA's 1.24 g/cm³ through a 1.75 mm filament: a fallback only
+
+
+def filament_use(gcode):
+    """Sliced g-code (bytes) -> how much of each filament the job has used by each layer's start, or None when it
+    extrudes nothing: [{"filament": its index (the g-code's T<n>, the printer's `mapping` index), "grams": [by the
+    start of layer 1, of layer 2, ..., by the end]}], one figure for each of plan()'s starts (a layer starts at its
+    `M73 L<n>`), for each filament the job uses.
+
+    Every extrusion counts, as the tool it is made with: retractions take back what they push out. An H2S flushes
+    the old filament out with the new one in its firmware (`M620.10 ... L<mm>`, before the `T<n>` that loads it), so
+    the flush is the new filament's too. Studio's own total for each filament (`; total filament weight [g]`) is
+    the truth: each filament's millimetres are scaled to it, so the forecast's last figure is the slicer's."""
+    used, marks = {}, []  # used: tool -> mm so far; marks: a copy of `used` at each layer's start
+    tool, relative, e, flush = 0, True, 0.0, 0.0  # Bambu firmware extrudes relative (M83) unless told M82
+    for line in gcode.splitlines():
+        if not line or line[0] == 59:  # ';'
+            continue
+        code = line.split(b';', 1)[0].rstrip()
+        if code.startswith(b'G1 ') or code.startswith(b'G0 ') or code.startswith(b'G2 ') or code.startswith(b'G3 '):
+            m = _E.search(code)
+            if m:
+                v = float(m.group(1))
+                step = v if relative else v - e
+                e = e + v if relative else v
+                used[tool] = used.get(tool, 0.0) + step
+        elif code.startswith(b'M73 L'):
+            marks.append(dict(used))
+        elif code == b'M83':
+            relative = True
+        elif code == b'M82':
+            relative = False
+        elif code.startswith(b'G92'):
+            m = _E.search(code)
+            if m:
+                e = float(m.group(1))
+        elif code.startswith(b'M620.10 ') and not flush:
+            m = _FLUSH.search(code)
+            if m:
+                flush = float(m.group(1))
+        elif code[:1] == b'T':
+            m = _TOOL.match(code)
+            if m and int(m.group(1)) < 64:  # T1000 (the laser's), T65535 (unload at the end) are no filament
+                tool = int(m.group(1))
+                used[tool] = used.get(tool, 0.0) + flush
+                flush = 0.0
+    marks.append(dict(used))
+    totals = _TOTAL_GRAMS.search(gcode)
+    grams = [float(g) for g in totals.group(1).split(b',') if g] if totals else []
+    out = []
+    for t in sorted(used):
+        mm = used[t]
+        if mm <= 0:
+            continue
+        per = grams[t] / mm if t < len(grams) and grams[t] > 0 else GRAMS_PER_MM
+        out.append({'filament': t, 'grams': [round(max(0.0, m.get(t, 0.0)) * per, 2) for m in marks]})
+    return out or None
 
 
 # ---- the slicer settings

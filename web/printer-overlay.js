@@ -65,9 +65,10 @@ void main() {
 /** holder: the element the canvas fills (the camera's box: the walls are drawn zoomed and moved as the picture is);
  *  cam, pose the lens (printer.js CAMERA, printer-camera.js cameraPose); cfg printer.js OVERLAY; `at()` → {drop: the
  *  plate's drop (mm), now: the top of what is printed (mm), view: the picture's (printer-camera.js pictureView)},
- *  asked every frame. Drawn at the box's own resolution, so zoomed walls stay sharp.
+ *  asked every frame, and handed to `drawn` once the frame is drawn (for what goes over the walls). Drawn at the box's
+ *  own resolution, so zoomed walls stay sharp.
  *  → {walls, set(walls | null, bounds), setActive(on), resize()} */
-export async function createOverlay(holder, cam, pose, cfg, at) {
+export async function createOverlay(holder, cam, pose, cfg, at, drawn = () => {}) {
   const THREE = await import('three');
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }) // premultiplied: the page adds rgb and dims by alpha;
   renderer.setClearColor(0x000000, 0);
@@ -114,6 +115,7 @@ export async function createOverlay(holder, cam, pose, cfg, at) {
     uniforms.uZoom.value = now.view.zoom;
     uniforms.uOffset.value.set(now.view.x, now.view.y);
     renderer.render(scene, camera);
+    drawn(now);
   }
 
   const view = {

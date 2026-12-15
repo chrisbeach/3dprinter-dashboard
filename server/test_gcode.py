@@ -40,6 +40,11 @@ class Walls(unittest.TestCase):
             'M17 R', 'M400 S180', 'M73 P100 R0'])
         self.assertEqual(gcode.finish(h2s), [{'heater': 'bed', 'z': 52.0}, {'heater': 'nozzle', 'z': 119.0}])
 
+    def test_the_part_s_size_is_the_walls_plus_a_line_width(self):
+        self.assertEqual(gcode.walls(fake_gcode(layers=5))['size'], [20.0, 20.0, 1.0])  # no width said: the walls'
+        with_width = fake_gcode(layers=5).replace(b'; CONFIG_BLOCK_END', b'; outer_wall_line_width = 0.42\n; CONFIG_BLOCK_END')
+        self.assertEqual(gcode.walls(with_width)['size'], [20.42, 20.42, 1.0])
+
     def test_no_outer_walls_is_none(self):
         self.assertIsNone(gcode.walls(b'G1 X1 Y1 E1\n'))
 
@@ -71,6 +76,41 @@ class Plan(unittest.TestCase):
         self.assertEqual(len(answer['slowness']), 5)
         self.assertTrue(all(0 <= s <= 1 for s in answer['slowness']))
         self.assertIsNone(gcode.plan_answer(None))
+
+
+class FilamentUse(unittest.TestCase):
+    def test_one_figure_per_plan_start(self):
+        g = fake_gcode(layers=5)
+        use = gcode.filament_use(g)
+        self.assertEqual([u['filament'] for u in use], [0])
+        grams = use[0]['grams']
+        self.assertEqual(len(grams), len(gcode.plan(g).starts))
+        self.assertEqual(grams[0], 0.0)  # nothing before the first layer
+        per_layer = 2.2 * gcode.GRAMS_PER_MM  # four wall moves of 0.5 mm and an infill one of 0.2
+        self.assertAlmostEqual(grams[3], round(3 * per_layer, 2), places=2)
+        answer = gcode.plan_answer(gcode.plan(g), use)
+        self.assertEqual(answer['filament'], use)
+        self.assertNotIn('filament', gcode.plan_answer(gcode.plan(g), [{'filament': 0, 'grams': [1.0]}]))  # out of step
+
+    # an H2S changing filament, as Studio writes it (trimmed): the firmware flushes the old one out with L mm of the new
+    CHANGE = '\n'.join(['M620 S1A', 'M620.10 A0 F239.471 L128.883 H0.4 T200 P230 S1', 'M620.10 A1 F239.471 L128.883 H0.4 T240 P220 S1',
+                        'T1', 'M73 E1', 'M83', 'M621 S1A'])
+
+    def test_tools_flushes_and_the_slicer_s_totals(self):
+        g = '\n'.join(['; total filament weight [g] : 0.5,2.0', 'M83', 'M73 P0 R2', 'M73 L1', 'G1 X1 E10', 'G1 E-0.8', 'G1 E0.8',
+                       self.CHANGE, 'G1 X2 E20 ; on T1 now', 'M73 L2', 'G1 X3 E30', 'T1000 O0', 'G1 X4 E1', 'M620 S65535', 'T65535',
+                       'M73 P100 R0', '']).encode()
+        use = {u['filament']: u['grams'] for u in gcode.filament_use(g)}
+        self.assertEqual(use[0], [0.0, 0.5, 0.5])  # its 10 mm are its whole 0.5 g: scaled to the slicer's total
+        mm1 = 128.883 + 20 + 30 + 1  # the flush, then what it prints (T1000 is the laser's: still T1's filament)
+        self.assertEqual(use[1], [0.0, round(148.883 * 2.0 / mm1, 2), 2.0])
+
+    def test_absolute_extrusion(self):
+        g = b'M82\nM73 L1\nG92 E0\nG1 X1 E5\nG1 X2 E7\nG92 E0\nG1 X3 E1\nM73 L2\n'
+        self.assertEqual(gcode.filament_use(g), [{'filament': 0, 'grams': [0.0, round(8 * gcode.GRAMS_PER_MM, 2), round(8 * gcode.GRAMS_PER_MM, 2)]}])
+
+    def test_nothing_extruded_is_none(self):
+        self.assertIsNone(gcode.filament_use(b'M73 L1\nG1 X1\n'))
 
 
 class Settings(unittest.TestCase):
