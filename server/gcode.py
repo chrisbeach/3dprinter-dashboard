@@ -3,6 +3,7 @@
 Pure functions of the file's bytes, no I/O; `read_sent` opens the 3MF zip.
 
   walls(gcode)     the job's outer walls, thinned into bands: the camera hologram (GET /printer/toolpath)
+  finish(gcode)    where the end g-code leaves the plate as it turns the heaters off: the hologram after the last layer
   plan(gcode)      when each layer starts, from the slicer's countdown: the progress bar's heat map (GET /printer/plan)
   slowness(plan)   each layer's place on the heat map's scale
   settings(...)    the key slicer settings: the page's SLICED AS chips (GET /printer/plan)
@@ -164,7 +165,8 @@ def _bands(layers, step):
 def walls(gcode):
     """Sliced g-code (bytes or text) -> the job's walls for the page, or None when it has no outer walls:
     {"layers": [each layer's top z, mm], "bounds": [x0, y0, z0, x1, y1, z1] (mm),
-     "quantum": QUANTUM, "bands": [{"z0", "z1", "loops": [[x, y, x, y...] in 1/QUANTUM mm]}]}.
+     "quantum": QUANTUM, "bands": [{"z0", "z1", "loops": [[x, y, x, y...] in 1/QUANTUM mm]}],
+     "finish": finish(gcode)}.
 
     A tall part has hundreds of layers and a quarter of a million wall moves, too many to send a page, so the walls
     are thinned into bands: runs of layers `step` mm or so deep, each drawn with the loops of the layer at its middle,
@@ -199,7 +201,56 @@ def walls(gcode):
         'bands': [{'z0': round(z0, 3), 'z1': round(z1, 3),
                    'loops': [[round(c * QUANTUM) for p in loop for c in p] for loop in loops]}
                   for z0, z1, loops in picked if loops],
+        'finish': finish(gcode),
     }
+
+
+_HEATER_OFF = {'M140': 'bed', 'M104': 'nozzle', 'M190': 'bed', 'M109': 'nozzle'}
+
+
+def finish(gcode):
+    """Sliced g-code (text) -> where its end g-code leaves the plate, step by step, as it turns the heaters off:
+    [{"heater": "bed" | "nozzle", "z": mm}] in the order the g-code turns them off (each heater's first time after
+    the last layer starts), `z` the height the plate rests at from then until the next heater goes off, or the end.
+
+    The printer reports neither the plate's height nor the g-code line it is on, but it does report each heater's
+    target, and the end g-code turns the heaters off as it lowers the plate: an H2S lowers it 10 mm and turns the bed
+    off, then turns the nozzle off and lowers it about half the job's height again (its end g-code says how far,
+    from the job's height), where it stays for the minutes the air purification runs. So the page, seeing a heater
+    go off after the last layer, knows how far down the plate now is."""
+    start = gcode.rfind(_Z_HEIGHT)
+    if start < 0:
+        return []
+    head = gcode[start + len(_Z_HEIGHT):].split('\n', 1)[0]
+    try:
+        z = float(head)  # the last layer's top: where the nozzle is when the end g-code starts
+    except ValueError:
+        z = None
+    absolute, steps = True, []
+    for line in gcode[start:].splitlines():
+        words = line.split(';', 1)[0].split()
+        if not words:
+            continue
+        op = words[0].upper()
+        if op == 'G90':
+            absolute = True
+        elif op == 'G91':
+            absolute = False
+        elif op in ('G0', 'G1', 'G2', 'G3'):
+            for w in words[1:]:
+                if w[:1].upper() == 'Z':
+                    try:
+                        v = float(w[1:])
+                    except ValueError:
+                        continue
+                    z = v if absolute or z is None else z + v
+        elif op in _HEATER_OFF and 'S0' in (w.upper() for w in words[1:]):
+            heater = _HEATER_OFF[op]
+            if all(s['heater'] != heater for s in steps):
+                steps.append({'heater': heater, 'z': z})
+        if steps:
+            steps[-1]['z'] = z  # where the plate is at the latest, until the next heater goes off
+    return [{'heater': s['heater'], 'z': round(s['z'], 3)} for s in steps if s['z'] is not None]
 
 
 # ---- the heat map: when each layer starts

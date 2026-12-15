@@ -47,10 +47,17 @@ export function project(cam, pose, [x, y, z]) {
 }
 
 /** How far the plate has dropped (mm) while the printer prints `layer` (from 1) of the job's walls (toolpath.layers:
- *  each layer's top), or null when there is no telling: no layer yet, or past the job's last. */
-export function plateDrop(toolpath, layer) {
+ *  each layer's top), or null when there is no telling: no layer yet, or past the job's last. On the last layer the
+ *  end g-code then lowers the plate, turning the heaters off as it goes (toolpath.finish: [{heater, z}], in its order):
+ *  with the heaters `off` (['bed', 'nozzle'], those whose target reads 0) the plate is at the z of the latest of those
+ *  steps. The printer reports neither the plate's height nor its place in the g-code, so the heaters are the clue. */
+export function plateDrop(toolpath, layer, off = []) {
   const tops = toolpath?.layers;
   if (!tops?.length || !(layer >= 1) || layer > tops.length) return null;
+  if (layer === tops.length) {
+    const step = (toolpath.finish ?? []).findLast((f) => off.includes(f.heater));
+    if (step) return step.z;
+  }
   return tops[layer - 1];
 }
 

@@ -124,7 +124,7 @@ GET <PRINTER_PLAN_URL>?job=<the printer's job name>&printing=0|1
               "layer": 0.16, "walls": 3, "infill": 15, "pattern": "gyroid", "support": "tree(auto)", "weight": 94.4}}
 ```
 
-**Toolpath service** (built in, or `PRINTER_TOOLPATH_URL`): the job's outer walls from its sliced g-code, drawn over the camera. Coordinates are the g-code's plate coordinates. Loops are flat `[x, y, x, y, …]` lists in 1/`quantum` mm. `layers` holds each layer's top z in mm. The answer's `toolpath` may be `null`.
+**Toolpath service** (built in, or `PRINTER_TOOLPATH_URL`): the job's outer walls from its sliced g-code, drawn over the camera. Coordinates are the g-code's plate coordinates. Loops are flat `[x, y, x, y, …]` lists in 1/`quantum` mm. `layers` holds each layer's top z in mm. `finish` (optional) says where the end g-code leaves the plate after the last layer: `[{"heater": "bed" | "nozzle", "z": mm}]`, in the order it turns those heaters off, each `z` where the plate rests from then on. The printer reports no plate height, so the page reads a heater's target going to 0 as the cue. The answer's `toolpath` may be `null`.
 
 ```text
 GET <PRINTER_TOOLPATH_URL>?job=<the printer's job name>&printing=0|1

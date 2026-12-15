@@ -45,6 +45,15 @@ test('plateDrop: the top of the layer being printed; none before the first or pa
   assert.equal(plateDrop(null, 1), null);
 });
 
+test('plateDrop past the last layer: where the end g-code has lowered the plate, by the heaters it has turned off', () => {
+  const tp = { layers: [0.2, 0.4, 42], finish: [{ heater: 'bed', z: 52 }, { heater: 'nozzle', z: 119 }] };
+  assert.equal(plateDrop(tp, 3, []), 42);                 // still printing the last layer
+  assert.equal(plateDrop(tp, 3, ['bed']), 52);            // 10 mm down, the bed off
+  assert.equal(plateDrop(tp, 3, ['bed', 'nozzle']), 119); // the nozzle off and the plate lowered for the purge
+  assert.equal(plateDrop(tp, 2, ['bed', 'nozzle']), 0.4); // a heater off mid-job says nothing
+  assert.equal(plateDrop({ layers: [0.2, 42] }, 2, ['bed', 'nozzle']), 42); // a toolpath service without `finish`
+});
+
 // looking level along +y from 100 mm in front of the plate at the nozzle's height: z up is the picture's up
 const level = { size: [1680, 1080], f: [500, 500], c: [840, 540], k: [0, 0, 0, 0], r: [Math.PI / 2, 0, 0], t: [0, 0, 0] };
 const levelPose = cameraPose(level);

@@ -262,7 +262,8 @@ export function printerView(feed, now, cfg) {
     // the job whose plan the bar wants (printer.js PLAN), as the printer names it: none while it stands idle
     planFor: idle || !j.name ? null : { job: j.name, printing: s.printing },
     // the job's walls over the camera (printer.js OVERLAY): only while it prints its layers, the plate at a layer's top
-    overlay: running && j.layer >= 1 ? { layer: j.layer } : null,
+    // or, past the last, where the end g-code has lowered it: told by the heaters it has turned off (`off`)
+    overlay: running && j.layer >= 1 ? { layer: j.layer, off: ['bed', 'nozzle'].filter((h) => s.temps?.[h]?.target === 0) } : null,
   };
 }
 

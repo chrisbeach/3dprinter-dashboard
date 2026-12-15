@@ -159,7 +159,7 @@ export function createPrinter(root, cfg, params) {
   // none), `view` printer-overlay.js's; the picture's view (printer-camera.js pictureView) eases from `from` to `to`
   // starting at `since` (ms)
   const overlay = { key: '', askedAt: -Infinity, asking: false, settled: false, toolpath: null, walls: null, view: null,
-    loading: false, drop: 0, from: WHOLE, to: WHOLE, since: 0 };
+    loading: false, drop: { from: null, to: null, since: 0 }, from: WHOLE, to: WHOLE, since: 0 };
   const pose = cameraPose(CAMERA);
   const videoUrl = cfg.video;
   const nowS = () => Date.now() / 1000;
@@ -290,6 +290,12 @@ export function createPrinter(root, cfg, params) {
     return { zoom: from.zoom + (to.zoom - from.zoom) * k, x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k };
   };
 
+  /** The plate's drop (mm) at `t` (ms): eased from `from` to `to` over OVERLAY.shiftSeconds, as the view is. */
+  const dropAt = (t) => {
+    const { from, to, since } = overlay.drop;
+    return to == null ? 0 : from + (to - from) * Math.min(1, (t - since) / (OVERLAY.shiftSeconds * 1000));
+  };
+
   /** Ask the plan service for the walls of the job `want` ({job, printing} | null) as syncPlan asks for its plan: once per job,
    *  again every OVERLAY.retrySeconds while a printing job has none; dropped the moment they are not this job's. */
   function askToolpath(want, now) {
@@ -325,7 +331,7 @@ export function createPrinter(root, cfg, params) {
    *  otherwise none, the picture whole and back in place. */
   function syncOverlay(v, now) {
     askToolpath(v.planFor, now);
-    const tp = overlay.toolpath, drop = v.overlay && tp?.job === v.planFor?.job ? plateDrop(tp, v.overlay.layer) : null;
+    const tp = overlay.toolpath, drop = v.overlay && tp?.job === v.planFor?.job ? plateDrop(tp, v.overlay.layer, v.overlay.off) : null;
     const on = drop != null && !!overlay.walls && state.shown && v.live;
     const want = on ? pictureView(CAMERA, pose, tp, drop, OVERLAY) : WHOLE;
     const to = { zoom: Math.round(want.zoom * 100) / 100, x: Math.round(want.x), y: Math.round(want.y) };
@@ -337,12 +343,15 @@ export function createPrinter(root, cfg, params) {
     }
     cam.classList.toggle('overlaid', on);
     panel.classList.toggle('shifted', to.y > 0); // the camera's box runs down to the foot and the gauges sit over its top
-    if (on) overlay.drop = drop;
+    if (on && drop !== overlay.drop.to) { // eased as the picture is: the end g-code lowers the plate tens of mm at once
+      const t = performance.now();
+      overlay.drop = { from: overlay.drop.to == null ? drop : dropAt(t), to: drop, since: t };
+    } else if (!on) overlay.drop = { from: null, to: null, since: 0 }; // the next job starts where it is
     if (on && overlay.view?.walls !== overlay.walls && !overlay.loading) {
       overlay.loading = true;
       (async () => {
         overlay.view ??= await (await import('./printer-overlay.js')).createOverlay(cam, CAMERA, pose, OVERLAY,
-          () => ({ drop: overlay.drop, now: overlay.drop, view: viewAt(performance.now()) }));
+          () => { const t = performance.now(), d = dropAt(t); return { drop: d, now: Math.min(d, overlay.toolpath?.bounds[5] ?? d), view: viewAt(t) }; });
         overlay.view.set(overlay.walls, overlay.toolpath.bounds);
       })().catch((err) => console.warn('printer overlay failed', err)).finally(() => { overlay.loading = false; if (state.shown) render(); });
     }

@@ -67,6 +67,17 @@ test('printing: the word, the job, the gauges, the spool feeding', () => {
   assert.equal(v.ams.title, '18% RH · 32 °C');
   assert.deepEqual(v.ams.trays.map((t) => [t.label, t.name, t.remain, t.active]), [['1', 'PLA Matte', '80% LEFT', false], ['2', 'PETG Basic', 'FEEDING', true], ['3', 'ASA', '', false], ['4', 'EMPTY', '', false]]);
   assert.deepEqual(v.nozzle, { value: '0.4 MM', note: 'HARDENED STEEL' });
+  assert.deepEqual(v.overlay, { layer: 120, off: [] }, 'the walls at the layer being printed, both heaters on');
+});
+
+test('the end g-code turning the heaters off is the overlay\'s clue that the plate has been lowered', () => {
+  const f = feedOf('printing');
+  f.state.temps.bed.target = 0;
+  assert.deepEqual(printerView(f, T, CFG).overlay.off, ['bed']);
+  f.state.temps.nozzle.target = 0;
+  assert.deepEqual(printerView(f, T, CFG).overlay.off, ['bed', 'nozzle']);
+  f.state.temps.bed.target = null; // not reported: not taken as off
+  assert.deepEqual(printerView(f, T, CFG).overlay.off, ['nozzle']);
 });
 
 test('paused on a fault: faultPause is the service\'s job.fault_pause, and only under a live link to a printer that reports', () => {
