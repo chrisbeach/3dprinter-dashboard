@@ -68,7 +68,8 @@ export function mockPrinter(kind, now) {
       active: printing ? 1 : null,
       units: [{ id: 0, humidity: 18, temp: 31.5, drying: false, dry_minutes: 0, trays: [
         tray(0, 'PLA', 'PLA Matte', '#f4f1e8', 80), tray(1, 'PETG', 'PETG Basic', '#2f6fd0', runout ? 3 : 64, runout ? 34 : undefined),
-        tray(2, 'ASA', 'ASA', '#30343b', null), { slot: 3, empty: true }] }],
+        tray(2, 'PLA', 'Support for PLA', '#d9d9d9', 43), { slot: 3, empty: true }] },
+      { id: 128, humidity: 21, temp: 30, drying: false, dry_minutes: 0, trays: [tray(128, 'ASA', 'ASA', '#30343b', null)] }],
       external: { slot: 254, empty: true },
       mapping: [1], // the job's one filament, from slot 2
     },
@@ -76,18 +77,20 @@ export function mockPrinter(kind, now) {
     faults: Object.keys(faults),
     fault_text: Object.fromEntries(Object.entries(faults).filter(([, text]) => text)),
     alert,
+    device: { name: 'Workshop Printer', model: 'H2S' }, // as it announces itself on the LAN
   };
   // two hours at the service's 10 s step: a warm-up 70 minutes ago, then holding
   const samples = [];
   for (let t = now - 7200; t <= now; t += 60) {
     const k = hot ? Math.min(1, Math.max(0, (t - (now - 4200)) / 300)) : 0, wobble = Math.sin(t / 240);
-    samples.push([t, 38 + k * 211 + wobble * (k ? 1.5 : 0), 44 + k * 36, 34 + Math.min(1, Math.max(0, (t - (now - 4200)) / 2400)) * (hot ? 14 : 0)]);
+    samples.push([t, 38 + k * 211 + wobble * (k ? 1.5 : 0), 44 + k * 36, 34 + Math.min(1, Math.max(0, (t - (now - 4200)) / 2400)) * (hot ? 14 : 0),
+      printing && t > now - 3600 ? (Math.floor(t / 600) % 3 ? 80 : 50) : 0]); // the part fan: on for the last hour, turned down for one ten minutes in three
   }
   if (kind === 'finish') { // the plate cooling for 15 minutes, Newton's way from 80 °C towards 21: 30 °C is about 15 minutes off
     for (const row of samples) if (row[0] >= now - 900) row[2] = 21 + 59 * Math.exp(-0.001047 * (row[0] - (now - 900)));
     for (const row of samples) if (row[0] < now - 900) row[2] = 80;
   }
-  return { state, history: { step: 60, series: ['nozzle', 'bed', 'chamber'], samples }, plan: PLAN, settings: SETTINGS };
+  return { state, history: { step: 60, series: ['nozzle', 'bed', 'chamber', 'part'], samples }, plan: PLAN, settings: SETTINGS };
 }
 
 /** The mock job's walls, as the plan service would answer (printer.js OVERLAY): a 90 × 60 mm tray with rounded
@@ -104,8 +107,17 @@ export function mockToolpath() {
   return { layers, bounds: [x0, y0, 0, x1, y1, layers.at(-1)], quantum: q, bands, size: [x1 - x0, y1 - y0, layers.at(-1)] };
 }
 
-/** A Prometheus for the power figure (config.js `power`): a steady 10 W, its age query 20 s. */
+/** A Prometheus for the power figure (config.js `power`): 10 W idling, its age query 20 s; over the last two hours the
+ *  warm-up the mock's history shows 70 minutes ago (the bed's 1 kW for five minutes), then a printer's 150 W or so. */
 export class MockPrometheus {
   constructor(power) { this.power = power; }
   async query(promql) { return promql === this.power.ageQuery ? 20 : 10; }
+  async range(promql, seconds, step) {
+    const end = Math.floor(Date.now() / 1000), out = [];
+    for (let t = end - seconds; t <= end; t += step) {
+      const ago = end - t;
+      out.push([t, ago > 4200 ? 10 : ago > 3900 ? 1000 : 150 + 40 * Math.sin(t / 300)]);
+    }
+    return out;
+  }
 }

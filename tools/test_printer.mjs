@@ -66,8 +66,10 @@ test('printing: the word, the job, the gauges, the spool feeding', () => {
   assert.deepEqual(v.gauges.nozzle, { value: '249', note: 'TARGET 250 °C', heating: false });
   assert.deepEqual(v.gauges.chamber, { value: '48', note: 'TARGET 55 °C', heating: true });
   assert.deepEqual(v.fans, { part: 80, aux: 30, chamber: 0 });
-  assert.equal(v.ams.title, '18% RH · 32 °C');
-  assert.deepEqual(v.ams.trays.map((t) => [t.label, t.name, t.remain, t.active]), [['1', 'PLA Matte', '80% LEFT', false], ['2', 'PETG Basic', 'FEEDING', true], ['3', 'ASA', '', false], ['4', 'EMPTY', '', false]]);
+  assert.equal(v.ams.title, '18% RH · 32 °C · SLOT 4 EMPTY', 'an empty slot is named in the heading…');
+  assert.deepEqual(v.ams.trays.map((t) => [t.label, t.name, t.remain, t.active]), [['1', 'PLA Matte', '80% LEFT', false], ['2', 'PETG Basic', 'FEEDING', true],
+    ['3', 'Support for PLA', '43% LEFT', false], ['HT1', 'ASA', '', false]], '…and has no line; the AMS HT\'s slot is HT1');
+  assert.deepEqual(v.device, { name: 'Workshop Printer', model: 'H2S' }, 'the printer as it announces itself');
   assert.deepEqual(v.nozzle, { value: '0.4 MM', note: 'HARDENED STEEL' });
   assert.deepEqual(v.overlay, { layer: 120, off: [] }, 'the walls at the layer being printed, both heaters on');
 });
@@ -157,6 +159,8 @@ test('never the last good figures: a silent service is NO LINK, a printer not re
   const off = printerView(feedOf('offline'), T, CFG);
   assert.deepEqual(off.status, { word: 'OFFLINE', note: 'POWERED OFF OR OUT OF REACH', level: 'stale' });
   assert.equal(off.gauges, null);
+  assert.deepEqual(off.device, { name: 'Workshop Printer', model: 'H2S' }, 'offline: still named');
+  assert.equal(silent.device, null);
   const quiet = feedOf('offline'); quiet.state.mqtt = true;
   assert.equal(printerView(quiet, T, CFG).status.note, 'PRINTER NOT REPORTING');
 });
@@ -164,6 +168,11 @@ test('never the last good figures: a silent service is NO LINK, a printer not re
 test('the external spool shows only when loaded or feeding', () => {
   const f = feedOf('printing');
   assert.equal(printerView(f, T, CFG).ams.trays.length, 4);
+  f.state.ams.units[0].trays[0] = { slot: 0, empty: true };
+  assert.equal(printerView(f, T, CFG).ams.title, '18% RH · 32 °C · SLOTS 1, 4 EMPTY');
+  f.state.ams.units = [];
+  assert.equal(printerView(f, T, CFG).ams.title, 'NOT FITTED');
+  f.state.ams.units = feedOf('printing').state.ams.units;
   f.state.ams.external = { slot: 254, empty: false, material: 'TPU', name: 'TPU 95A', colour: '#101010', remain: null };
   f.state.ams.active = 254;
   const trays = printerView(f, T, CFG).ams.trays;
@@ -176,6 +185,7 @@ test('historySeries: one heater out of the service\'s rows, gaps dropped; inkOn 
   assert.deepEqual(historySeries(h, 'nozzle'), [[10, 200], [30, 210]]);
   assert.deepEqual(historySeries(h, 'chamber'), [[10, 40], [20, 41]]);
   assert.deepEqual(historySeries(null, 'bed'), []);
+  assert.deepEqual(historySeries({ series: ['nozzle', 'bed', 'chamber'], samples: [[10, 1, 2, 3]] }, 'part'), [], 'an older service: no fan history');
   assert.equal(inkOn('#f4f1e8'), '#000');
   assert.equal(inkOn('#30343b'), '#f6e3c5');
 });
@@ -417,7 +427,7 @@ test('spoolForecast: each spool the job feeds from, against what the AMS says is
 
 test('printerView: a spool the job uses says what it needs; one that runs out says when, in red, and on the bar', () => {
   const v = printerView(withPlan('printing'), T, CFG);
-  assert.deepEqual(v.ams.trays.map((t) => [t.label, t.remain, t.level]), [['1', '80% LEFT', ''], ['2', 'NEEDS 57 G', ''], ['3', '', ''], ['4', '', '']]);
+  assert.deepEqual(v.ams.trays.map((t) => [t.label, t.remain, t.level]), [['1', '80% LEFT', ''], ['2', 'NEEDS 57 G', ''], ['3', '43% LEFT', ''], ['HT1', '', '']]);
   assert.deepEqual(v.job.bar.outs, []);
   const r = printerView(withPlan('runout'), T, CFG);
   assert.equal(r.ams.trays[1].level, 'alarm');

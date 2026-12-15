@@ -7,12 +7,11 @@
 // walls for the camera overlay); `power` a Prometheus query for the printer's power draw. Each is optional: without
 // it the page leaves that feature out.
 
-export const DEFAULT_NAME = 'BAMBU LAB';
 export const MOCK_SOURCE = 'mock'; // a plan, toolpath or Prometheus answered by printer-mock.js
 
 /** The mock's configuration (`?mock`): every optional feature on, each answered by printer-mock.js. */
 export const MOCK_CONFIG = {
-  name: 'BAMBU LAB', plan: MOCK_SOURCE, toolpath: MOCK_SOURCE,
+  name: null, plan: MOCK_SOURCE, toolpath: MOCK_SOURCE,
   power: { prometheus: MOCK_SOURCE, query: 'printer_power_watts', ageQuery: 'printer_power_age_seconds', label: 'SMART PLUG', unit: 'WATTS' },
 };
 
@@ -20,14 +19,15 @@ const text = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Anything (a parsed config.json, or null) → {name, plan, toolpath, power}: a missing or malformed field is its
- *  default — the default name, no plan, no toolpath, no power. Power needs both `prometheus` and `query`. */
+ *  default — no name (the page shows the one the printer announces), no plan, no toolpath, no power. Power needs both
+ *  `prometheus` and `query`. */
 export function normaliseConfig(raw) {
   const c = isObject(raw) ? raw : {};
   const p = isObject(c.power) ? c.power : {};
   const power = text(p.prometheus) && text(p.query)
     ? { prometheus: text(p.prometheus), query: text(p.query), ageQuery: text(p.ageQuery), label: text(p.label) ?? 'POWER', unit: text(p.unit) ?? 'WATTS' }
     : null;
-  return { name: text(c.name) ?? DEFAULT_NAME, plan: text(c.plan), toolpath: text(c.toolpath), power };
+  return { name: text(c.name), plan: text(c.plan), toolpath: text(c.toolpath), power };
 }
 
 /**

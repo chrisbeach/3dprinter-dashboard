@@ -40,7 +40,7 @@ function svgEl(tag, cls, parent) {
   return e;
 }
 
-/** A gauge: label, a lead figure with its tag, any minor figures, a unit line and (for a heater) its trend. */
+/** A gauge: label, a lead figure with its tag, any minor figures, a unit line and its trend. */
 function gauge(parent, cls, label, color, { minors = [], trend = false, tag = '' } = {}) {
   const g = el('div', `gauge ${cls}`, parent);
   g.style.setProperty('--c', color);
@@ -122,14 +122,14 @@ export function createPrinter(root, cfg, params) {
   let faultsDrawn = '';
   const gauges = el('div', 'gauges', panel);
   const heaters = Object.fromEntries(TEMPS.map((t) => [t.id, gauge(gauges, t.id, t.label, t.color, { trend: true, tag: '°C' })]));
-  const fans = gauge(gauges, 'fans', 'FANS', FAN_COLOUR, { tag: '% PART', minors: ['% AUX'] });
-  const power = cfg.power ? gauge(gauges, 'power', cfg.power.label, POWER.color, { tag: 'W' }) : null;
+  const fans = gauge(gauges, 'fans', 'FANS', FAN_COLOUR, { tag: '% PART', minors: ['% AUX'], trend: true });
+  const power = cfg.power ? gauge(gauges, 'power', cfg.power.label, POWER.color, { tag: 'W', trend: true }) : null;
   if (power) power.unit.textContent = cfg.power.unit;
   gauges.classList.toggle('no-power', !power);
 
   // ---- right: the job and the AMS
   const side = el('div', 'side', panel);
-  const status = readout(side, 'status', cfg.name);
+  const status = readout(side, 'status', 'STATUS');
   const job = readout(side, 'job', 'JOB');
   const progress = el('div', 'progress', side);
   const figures = el('div', 'figures', progress); // the percentage, and the job's countdown to its right
@@ -144,7 +144,8 @@ export function createPrinter(root, cfg, params) {
   const remaining = readout(times, 'remaining', 'REMAINING');
   const finish = readout(times, 'finish', 'FINISH');
   const setup = section(el('div', 'setup', side), 'SLICED AS'); // the job's settings, while it prints (printer-logic.js settingsChips)
-  const machine = section(el('div', 'machine', side), 'PRINTER'); // speed, nozzle, the worst fault (machineChips)
+  // the printer's name and model, then its speed, nozzle and worst fault (machineChips)
+  const machine = section(el('div', 'machine', side), 'PRINTER');
   const ams = el('div', 'ams', side);
   const amsTitle = el('div', 'label', ams);
   const amsTrays = el('div', 'trays', ams);
@@ -216,10 +217,10 @@ export function createPrinter(root, cfg, params) {
   /** The picture is up: the player's video has frames and is running. */
   const playing = () => { const v = state.player?.video; return !!v && v.readyState >= 2 && !v.paused; };
 
-  function drawTrend(g, cfg, live) {
-    const pts = live ? historySeries(feed.history, cfg.id) : [];
+  /** A gauge's trend: samples [[t, v]] on the scale lo…hi; fewer than two draw nothing. */
+  function drawTrend(g, pts, lo, hi) {
     if (pts.length < 2) { g.line.setAttribute('points', ''); g.area.setAttribute('points', ''); return; }
-    const xy = sparkPoints(pts, { t0: pts[0][0], t1: pts.at(-1)[0], lo: cfg.lo, hi: cfg.hi }, TREND_BOX);
+    const xy = sparkPoints(pts, { t0: pts[0][0], t1: pts.at(-1)[0], lo, hi }, TREND_BOX);
     g.line.setAttribute('points', pointsAttr(xy));
     g.area.setAttribute('points', areaAttr(xy, TREND_BOX.h));
   }
@@ -430,6 +431,12 @@ export function createPrinter(root, cfg, params) {
     camFaults.replaceChildren(...rows);
   }
 
+  /** The right column fits the page: when its blocks run past its foot, the percentage is set smaller (.cramped). */
+  function fitColumn() {
+    side.classList.remove('cramped');
+    if (side.scrollHeight > side.clientHeight + 1) side.classList.add('cramped');
+  }
+
   function render() {
     const now = nowS();
     const v = printerView(feed, now, CFG);
@@ -442,6 +449,9 @@ export function createPrinter(root, cfg, params) {
     panel.classList.toggle('titled', v.titled); // the title is the state: the status block gives way to the settings
     root.classList.toggle('fault-pause', v.faultPause || !!v.alert); // stopped over a fault, or an alert: the elbow pulses yellow (printer.css)
     if (state.shown && stopTitle.textContent !== v.title) stopTitle.textContent = v.title;
+    // the printer as it announces itself (a configured name wins), and its model
+    machine.name.textContent = cfg.name ?? v.device?.name ?? '';
+    machine.note.textContent = v.device?.model ? `BAMBU LAB ${v.device.model}` : '';
     if (v.settings) {
       setup.name.textContent = v.settings.process.value;
       setup.note.textContent = v.settings.process.note;
@@ -476,16 +486,19 @@ export function createPrinter(root, cfg, params) {
       g.g.classList.toggle('heating', !!h?.heating);
       g.value.textContent = h ? h.value : '—';
       g.unit.textContent = h ? h.note : '';
-      drawTrend(g, t, !!h);
+      drawTrend(g, h ? historySeries(feed.history, t.id) : [], t.lo, t.hi);
     }
     const f = v.fans;
     fans.g.classList.toggle('stale', !f || f.part == null);
     fans.value.textContent = f?.part != null ? whole.format(f.part) : '—';
     fans.minorValues[0].textContent = f?.aux != null ? whole.format(f.aux) : '—';
     fans.unit.textContent = f?.chamber != null ? `CHAMBER EXHAUST ${whole.format(f.chamber)}%` : '';
+    drawTrend(fans, f ? historySeries(feed.history, 'part') : [], 0, 100);
     if (power) {
       power.g.classList.toggle('stale', state.power.stale);
       power.value.textContent = state.power.stale ? '—' : whole.format(state.power.value);
+      const watts = state.power.trend ?? [];
+      drawTrend(power, watts, 0, Math.max(POWER.trendMin, ...watts.map(([, w]) => w))); // its own peak at the top
     }
 
     amsTitle.textContent = `AMS${v.ams ? ` · ${v.ams.title}` : ''}`;
@@ -500,13 +513,14 @@ export function createPrinter(root, cfg, params) {
       return cell;
     }));
 
+    fitColumn();
     syncOverlay(v, now);
     setPlayer(state.shown && v.live);
     camStatus.textContent = !v.live ? 'CAMERA OFFLINE' : still ? '' : !videoUrl ? 'NO CAMERA IN MOCK' : playing() ? '' : 'ACQUIRING SIGNAL';
   }
 
   return {
-    /** The power figure: {value, stale} (printer-app.js's poll). */
+    /** The power figure: {value, stale, trend} (printer-app.js's poll; trend its last two hours, [[t, watts]]). */
     setPower(reading) { Object.assign(state.power, reading); },
     render,
     /** The page is shown (or hidden): the camera plays and the overlay shimmers only while it is. */

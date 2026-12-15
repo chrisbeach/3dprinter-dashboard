@@ -170,6 +170,22 @@ class FaultTexts(unittest.TestCase):
         self.assertEqual(state['fault_text'], {})
 
 
+class History(unittest.TestCase):
+    def test_temperatures_and_the_part_fan(self):
+        hub = Hub()
+        hub.mqtt = True
+        hub.on_report({'print': {'nozzle_temper': 220.4, 'bed_temper': 60, 'cooling_fan_speed': '15'}}, 100.0)
+        hub.sample(101.0)
+        event = hub.history_event()
+        self.assertEqual(event['series'], ['nozzle', 'bed', 'chamber', 'part'])
+        self.assertEqual(event['samples'], [[101, 220.4, 60, None, 100]])
+
+    def test_nothing_while_offline(self):
+        hub = Hub()
+        hub.sample(101.0)
+        self.assertEqual(hub.history_event()['samples'], [])
+
+
 class FakeClient:
     """Stands in for aiomqtt.Client: records subscriptions and publishes, replays `incoming`."""
 

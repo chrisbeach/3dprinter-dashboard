@@ -14,7 +14,9 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 - The camera zooms in on small jobs while they print, framed on the job (up to 2.5×). The picture is resampled straight from the camera's full 1680×1080 frame to the screen's pixels with a Lanczos-3 filter (WebGL 2), sharper than the browser's own scaling
 - The job's width, depth and height as dimension lines over the hologram (needs the Studio uploader)
 - Whether each AMS spool the job uses will last: what it still needs, how little it has to spare, or when it runs out, marked on the progress bar (needs the Studio uploader)
-- Nozzle, bed and chamber heaters with two hours of history; fans; AMS spools with colour, humidity and what's left
+- The printer's name and model, as it announces itself on the LAN
+- Nozzle, bed and chamber heaters, the part fan and the power draw, each with two hours of history
+- AMS spools, a line each, with colour, humidity and what's left
 - Faults in Bambu's own words, worst first
 - Time until the plate has cooled enough to take the part off
 - Optional power figure from Prometheus
@@ -75,7 +77,7 @@ Settings come from environment variables, then from `.env` at the repository roo
 | `PRINTER_FAULT_TEXTS` | `server/hms_en.json` | Fault descriptions written by `update_hms.py` |
 | `PRINTER_GO2RTC_WS` | `http://127.0.0.1:1985/api/ws?src=printer` | go2rtc's player socket, relayed at `/printer/video` |
 | `PRINTER_WRITE_TOKEN` | | When set, `PUT /printer/alert` and `PUT /printer/job` need `Authorization: Bearer <token>` |
-| `PRINTER_NAME` | `BAMBU LAB` | Name shown over the printer's status |
+| `PRINTER_NAME` | announced | The printer's name on the page. When empty, the name it announces on the LAN (the one set in Bambu Studio or Handy) |
 | `PRINTER_PLAN_URL` | built in | Another plan service (heat-map bar and slicer settings) instead of this one's |
 | `PRINTER_TOOLPATH_URL` | built in | Another toolpath service (the camera hologram) instead of this one's |
 | `PRINTER_POWER_PROMETHEUS` | | Prometheus base URL for the power figure. Needs `PRINTER_POWER_QUERY` too |
@@ -136,7 +138,7 @@ GET <PRINTER_TOOLPATH_URL>?job=<the printer's job name>&printing=0|1
               "bands": [{"z0": 0, "z1": 0.8, "loops": [[12500, 13000, 21500, 13000, ...]]}], "size": [90.4, 60.4, 57.2]}}
 ```
 
-**Power from Prometheus** (`PRINTER_POWER_*`): the page runs `GET <prometheus>/api/v1/query?query=<PRINTER_POWER_QUERY>` every minute and shows the first sample. The gauge shows a dash if the reading is more than 5 minutes old (by the age query, if one is set) or Prometheus hasn't answered for 5 minutes.
+**Power from Prometheus** (`PRINTER_POWER_*`): the page runs `GET <prometheus>/api/v1/query?query=<PRINTER_POWER_QUERY>` every minute and shows the first sample, and `GET <prometheus>/api/v1/query_range` of the same query over the last 2 hours for its trend. The gauge shows a dash if the reading is more than 5 minutes old (by the age query, if one is set) or Prometheus hasn't answered for 5 minutes.
 
 **Write token** (`PRINTER_WRITE_TOKEN`): protects `PUT /printer/alert` and `PUT /printer/job`. Without it, anyone who can reach the service can put up an alert or upload a job file.
 
@@ -157,7 +159,7 @@ frame.contentWindow.postMessage({ dashboard: 'wake' }, '*');   // replays the po
 |---|---|
 | `GET /` | The page (`web/printer.html`) and its files |
 | `GET /config.json` | The page's settings: `{name, plan, toolpath, power}` |
-| `GET /printer/events` | Server-Sent Events. `state` arrives on each report (about 1 per second) and at least every 5 s. `history` (2 h of heater readings) arrives on connect and every minute |
+| `GET /printer/events` | Server-Sent Events. `state` arrives on each report (about 1 per second) and at least every 5 s. `history` (2 h of heater and part-fan readings) arrives on connect and every minute |
 | `GET /printer/state` | The current `state`, once |
 | `PUT /printer/alert` | `{"text", "minutes"}`: a message on the page (60 minutes by default). An empty text clears it |
 | `PUT /printer/job` | A sliced `.gcode.3mf` as Studio sent it (the Studio uploader), up to 256 MiB. Answers `{file, layers}` |
@@ -165,6 +167,8 @@ frame.contentWindow.postMessage({ dashboard: 'wake' }, '*');   // replays the po
 | `GET /printer/toolpath` | `?job=<name>&printing=0\|1`: that job's `{job, printing, toolpath}` from its file |
 | `WS /printer/video` | go2rtc's player socket, relayed. go2rtc's own API stays on loopback |
 | `GET /healthz` | `{mqtt, online, pages}` |
+
+The printer's name and model (`state.device`, `{name, model}` or `null`) come from the announcement it broadcasts to UDP port 2021 every few seconds, so the service must be on the printer's subnet to hear it. Elsewhere, set `PRINTER_NAME`; the model is then left out.
 
 The service holds the access code. It is never sent to the page. Anyone who can reach port 8109 can watch the camera, so keep the service on your LAN.
 

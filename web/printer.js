@@ -122,8 +122,9 @@ export const SPOOLS = { tightGrams: 15, tightShare: 0.1, minGrams: 0.5 };
 export const COOL = { target: 30, ambient: 21, windowSeconds: 600, minSeconds: 120, minDrop: 2 };
 export const FAN_COLOUR = '#cfa6e3';
 // The power gauge, when config.json names a Prometheus query for it (config.js `power`): its label and unit come from
-// there; a reading older than staleAfter seconds shows a dash.
-export const POWER = { color: '#d08a4a', staleAfter: 300, leg: 'POWER' };
+// there; a reading older than staleAfter seconds shows a dash. Its trend is the last two hours on a scale from 0 to its
+// own peak, or `trendMin` W if that is higher, so an idle printer's few watts draw a low line.
+export const POWER = { color: '#d08a4a', staleAfter: 300, leg: 'POWER', trendMin: 100 };
 
 /** The frame's leg: the printer, the AMS and, with a power figure, its block. */
 export const legFor = (power) => [

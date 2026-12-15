@@ -38,7 +38,7 @@ if (cfg.power) {
     },
     after(now) {
       const stale = powerStale(last, now, link.lastOk, POWER.staleAfter);
-      printer.setPower({ value: stale ? null : last.value, stale });
+      printer.setPower({ value: stale ? null : last.value, stale, trend: stale ? [] : last.trend });
       caps.setLink(link, STALE_AFTER);
       printer.render();
     },

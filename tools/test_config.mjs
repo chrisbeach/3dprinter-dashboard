@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Unit tests for web/config.js — plain node asserts:  node tools/test_config.mjs
 import assert from 'node:assert/strict';
-import { normaliseConfig, resolveConfig, loadConfig, DEFAULT_NAME, MOCK_SOURCE, MOCK_CONFIG } from '../web/config.js';
+import { normaliseConfig, resolveConfig, loadConfig, MOCK_SOURCE, MOCK_CONFIG } from '../web/config.js';
 
 let n = 0;
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
 const params = (q) => new URLSearchParams(q);
 const BASE = 'http://printer.local:8080/printer.html';
-const DEFAULTS = { name: DEFAULT_NAME, plan: null, toolpath: null, power: null };
+const DEFAULTS = { name: null, plan: null, toolpath: null, power: null };
 const FULL = {
   name: 'H2S · GARAGE', plan: 'http://plans.local/printer/plan', toolpath: 'http://plans.local/printer/toolpath',
   power: { prometheus: 'http://prom.local:9090', query: 'sum(plug_power_watts{plug="printer"})', ageQuery: 'time() - plug_last_update', label: 'PRINTER PLUG', unit: 'WATTS' },
@@ -44,7 +44,7 @@ test('resolveConfig: the service beside the page — its feed and video (ws)', (
 
 test('resolveConfig: nothing configured → no plan, no toolpath, no power', () => {
   const r = resolveConfig(normaliseConfig(null), params(''), BASE);
-  assert.deepEqual([r.name, r.plan, r.toolpath, r.power], [DEFAULT_NAME, null, null, null]);
+  assert.deepEqual([r.name, r.plan, r.toolpath, r.power], [null, null, null, null]);
 });
 
 test('resolveConfig: the address overrides the config', () => {

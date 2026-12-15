@@ -2,6 +2,7 @@
 // the words and figures on the screen. Pure (no DOM); tested by `node tools/test_printer.mjs`.
 
 const TRAY_EXTERNAL = 254;
+const TRAY_HT = 128; // an AMS HT's one slot is numbered as its unit, from 128 (the service's printer_state.HT_FIRST)
 const NOZZLES = { HS: 'HARDENED STEEL', HH: 'HIGH FLOW', SS: 'STAINLESS STEEL', TC: 'TUNGSTEN CARBIDE' }; // nozzle_type's first two letters (HS01)
 
 /** Black or pale text on a '#rrggbb' fill, whichever reads (relative luminance). */
@@ -161,6 +162,17 @@ export function spoolForecast(plan, ams, t, cfg) {
   return out;
 }
 
+/** The AMS's heading and its lines: a line per loaded slot; the empty ones named in the heading (SLOTS 3, 4 EMPTY). */
+function amsView(unit, trays) {
+  const empty = trays.filter((t) => t.empty).map((t) => t.label);
+  return {
+    title: [...(unit ? [unit.humidity != null ? `${whole(unit.humidity)}% RH` : null, unit.temp != null ? `${whole(unit.temp)} °C` : null,
+      unit.drying ? `DRYING ${duration(unit.dry_minutes)}` : null] : ['NOT FITTED']),
+    empty.length ? `${empty.length > 1 ? 'SLOTS' : 'SLOT'} ${empty.join(', ')} EMPTY` : null].filter(Boolean).join(' · '),
+    trays: trays.filter((t) => !t.empty),
+  };
+}
+
 function heater(t) {
   if (!t || t.now == null) return null;
   return { value: whole(t.now), note: t.target > 0 ? `TARGET ${whole(t.target)} °C` : 'HEATER OFF', heating: t.target > 0 && t.now < t.target - 2 };
@@ -169,7 +181,7 @@ function heater(t) {
 /** A tray as the AMS row shows it; `f` its spoolForecast entry while the job uses it, `outClock` (now, minutes) → when
  *  it runs out on the wall clock. `level`: the forecast's short (alarm) or tight (warn), else ''. */
 function tray(t, active, f, outClock) {
-  const label = t.slot === TRAY_EXTERNAL ? 'EXT' : String((t.slot % 4) + 1);
+  const label = t.slot === TRAY_EXTERNAL ? 'EXT' : t.slot >= TRAY_HT ? `HT${t.slot - TRAY_HT + 1}` : String((t.slot % 4) + 1);
   if (t.empty) return { label, empty: true, active: false, name: 'EMPTY', remain: '', colour: null, level: '' };
   const g = (v) => `${Math.max(1, Math.round(v))} G`;
   const remain = f?.level === 'short' ? (f.out ? `RUNS OUT ${outClock(f.out.minute)}` : 'TOO LITTLE')
@@ -254,13 +266,15 @@ export function machineChips(v) {
  * (the LAYER cell's note, over its pace). `faults`: faultsView — each fault's severity and Bambu's words for it.
  * `faultPause`: the printer stopped the job itself over a fault and waits for someone (the service's job.fault_pause).
  * `alert`: an alert an external tool put up on the service (its state.alert), e.g. the wrong file was sent; or null.
+ * `device`: the printer's {name, model} as it announces itself on the LAN (the service's state.device), or null —
+ * kept while it is offline, as the service still knows it.
  */
 export function printerView(feed, now, cfg) {
   const none = { live: false, printing: false, titled: false, title: cfg.SCREEN.title, settings: null, job: null, gauges: null, fans: null, ams: null,
-    nozzle: null, planFor: null, overlay: null, faults: [], faultPause: false, alert: null };
+    nozzle: null, planFor: null, overlay: null, faults: [], faultPause: false, alert: null, device: null };
   if (!feedLive(feed, now, cfg.FEED.staleSeconds)) return { ...none, status: { word: 'NO LINK', note: 'PRINTER SERVICE SILENT', level: 'stale' } };
   const s = feed.state;
-  if (!s.online) return { ...none, status: { word: 'OFFLINE', note: s.mqtt ? 'PRINTER NOT REPORTING' : 'POWERED OFF OR OUT OF REACH', level: 'stale' } };
+  if (!s.online) return { ...none, device: s.device ?? null, status: { word: 'OFFLINE', note: s.mqtt ? 'PRINTER NOT REPORTING' : 'POWERED OFF OR OUT OF REACH', level: 'stale' } };
 
   const j = s.job, known = cfg.STATES[j.state];
   const stage = s.printing && j.stage > 0 ? cfg.STAGES[j.stage] ?? `STAGE ${j.stage}` : '';
@@ -313,16 +327,12 @@ export function printerView(feed, now, cfg) {
   const unit = s.ams.units[0] ?? null; // one AMS on this printer; a second would want a second row
   const trays = [...s.ams.units.flatMap((u) => u.trays), ...(s.ams.external && (!s.ams.external.empty || s.ams.active === TRAY_EXTERNAL) ? [s.ams.external] : [])];
   return {
-    live: true, printing: s.printing, titled: !!stateTitle, status, job,
+    live: true, printing: s.printing, titled: !!stateTitle, status, job, device: s.device ?? null,
     title: stateTitle ?? cfg.SCREEN.title,
     settings: stateTitle ? settingsView(feed.settings && feed.settings.job === j.name ? feed.settings : null, cfg.SETTINGS) : null,
     gauges: Object.fromEntries(cfg.TEMPS.map((t) => [t.id, heater(s.temps[t.id])])),
     fans: { part: s.fans.part, aux: s.fans.aux, chamber: s.fans.chamber },
-    ams: {
-      title: unit ? [unit.humidity != null ? `${whole(unit.humidity)}% RH` : null, unit.temp != null ? `${whole(unit.temp)} °C` : null,
-        unit.drying ? `DRYING ${duration(unit.dry_minutes)}` : null].filter(Boolean).join(' · ') : 'NOT FITTED',
-      trays: trays.map((t) => tray(t, s.ams.active, spools.get(t.slot), outClock)),
-    },
+    ams: amsView(unit, trays.map((t) => tray(t, s.ams.active, spools.get(t.slot), outClock))),
     nozzle: s.nozzle.diameter != null ? { value: `${s.nozzle.diameter} MM`, note: NOZZLES[s.nozzle.type.slice(0, 2)] ?? s.nozzle.type } : null,
     faults,
     faultPause: j.fault_pause === true,

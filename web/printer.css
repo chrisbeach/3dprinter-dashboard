@@ -3,7 +3,7 @@
    in a column under the title. ---- */
 #dashboard.printer { --ledger: 0px; --group: var(--accent); } /* --accent: printer.js ACCENT, set by boot.js bootPage */
 
-#printer { position: absolute; left: 28px; right: 28px; top: 20px; bottom: 22px; z-index: 3; --side: 580px; --camw: 1150px;
+#printer { position: absolute; left: 28px; right: 28px; top: 20px; bottom: 22px; z-index: 3; --side: 580px; --camw: 1116px; /* 50px between the camera and the column */
   /* the panel's small text a size up from the frame's (dashboard.css), for legibility across the room */
   --fs-small: 22px; --fs-body: 23px; --fs-title: 26px; }
 
@@ -74,9 +74,9 @@
 #printer .cam-faults .more { font-size: var(--fs-title); line-height: 32px; letter-spacing: 0.05em; color: var(--lavtext); padding-left: 30px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* the gauges: three heaters, the fans, the power draw (when configured) — label / figures / unit, a heater's two hours
-   under it */
-#printer .gauges { position: absolute; left: 0; bottom: 0; width: var(--camw); top: calc(var(--camw) * 9 / 14 + 22px);
+/* the gauges: three heaters, the fans, the power draw (when configured) — label / figures / unit, each one's last two
+   hours under it */
+#printer .gauges { position: absolute; left: 0; bottom: 0; width: var(--camw); top: calc(var(--camw) * 9 / 14 + 26px);
   display: grid; grid-template-columns: 1fr 1fr 1fr 1.35fr 1.15fr; column-gap: 30px; align-items: stretch; }
 #printer .gauges.no-power { grid-template-columns: 1fr 1fr 1fr 1.35fr; }
 #printer .gauge { display: flex; flex-direction: column; min-width: 0; }
@@ -126,6 +126,9 @@
 #printer .percent { display: flex; align-items: baseline; gap: 8px; color: var(--accent); line-height: 1; }
 #printer .percent .value { font-size: 176px; line-height: 152px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 #printer .percent .sign { font-size: var(--fs-figure); filter: brightness(0.8); }
+/* a column too full to fit (a job's name on two lines, a fifth spool: printer-screen.js fitColumn): the percentage gives way, and the spools close up */
+#printer .side.cramped .percent .value { font-size: 132px; line-height: 114px; }
+#printer .side.cramped .trays { gap: 4px; }
 #printer .progress.none .percent { visibility: hidden; } /* no job: the empty track alone, the column's layout unmoved */
 #printer .bar-track { height: 32px; margin-top: 12px; border-radius: 16px; background: #1d1a28; overflow: hidden; }
 #printer .bar-fill { height: 100%; min-width: 0; background: var(--accent); border-radius: 16px 0 0 16px; transition: width 1s linear; }
@@ -166,7 +169,7 @@
 /* the settings it was sliced with (while a job prints, and once it has printed: #printer.titled — PRINTING / PRINTED
    is the title, so the state's block gives way to them) and the printer's own: each a ruled heading over a row of
    chips, the figure in pale and what it is small after it (printer-logic.js settingsChips, machineChips) */
-#printer .section { display: flex; align-items: baseline; gap: 12px; margin-top: 30px; white-space: nowrap; }
+#printer .section { display: flex; align-items: baseline; gap: 12px; margin-top: 24px; white-space: nowrap; }
 #printer .section::after { content: ''; flex: 1; align-self: center; height: 2px; min-width: 24px; background: var(--accent); opacity: 0.35; }
 #printer .section .label { font-size: var(--fs-small); letter-spacing: 0.08em; color: var(--accent); }
 #printer .section .name { font-size: var(--fs-title); letter-spacing: 0.04em; color: var(--pale); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -183,23 +186,26 @@
 #printer .setup { display: none; }
 #printer.titled .setup:not(.unknown) { display: block; } /* nothing known of the job's settings: no section at all */
 #printer.titled .status { display: none; }
-#printer .ams { margin-top: auto; padding-top: 18px; }
+/* what room the column has to spare goes between its sections, evenly, not in one pocket over the AMS */
+#printer :is(.setup, .machine) { margin-top: auto; }
+#printer .ams { margin-top: auto; padding-top: 24px; }
 
-/* the AMS: a spool per slot — its number on its filament's colour, what it is, how much is left */
-#printer .trays { display: flex; gap: 14px; margin-top: 8px; min-height: 102px; }
-#printer .tray { flex: 1; min-width: 0; --spool: var(--grey); }
-#printer .tray .swatch { height: 46px; border-radius: 23px; background: var(--spool); color: var(--ink, #000); font-size: var(--fs-title); line-height: 46px;
-  text-align: right; padding-right: 18px; box-shadow: inset 0 0 0 2px #ffffff30; }
-#printer .tray .name { font-size: var(--fs-title); line-height: 32px; margin-top: 6px; color: var(--pale); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#printer .tray .remain { font-size: var(--fs-small); line-height: 26px; min-height: 26px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap; }
+/* the AMS: a line per loaded slot — its number on its filament's colour, what it is, and at the right how much is left
+   (the empty slots are named in its heading) */
+#printer .trays { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+#printer .tray { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; column-gap: 18px; align-items: center; --spool: var(--grey); }
+#printer .tray .swatch { height: 32px; border-radius: 16px; background: var(--spool); color: var(--ink, #000); font-size: var(--fs-title); line-height: 32px;
+  text-align: right; padding-right: 16px; box-shadow: inset 0 0 0 2px #ffffff30; }
+#printer .tray .name { font-size: var(--fs-title); line-height: 32px; color: var(--pale); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#printer .tray .remain { font-size: var(--fs-title); line-height: 32px; color: var(--lavtext); letter-spacing: 0.04em; white-space: nowrap; text-align: right; }
 #printer .tray.empty .swatch { background: none; box-shadow: inset 0 0 0 2px var(--grey); color: var(--greypale); }
 #printer .tray.empty .name { color: var(--greypale); }
-#printer .tray.active .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--accent); }
+#printer .tray.active .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 5px var(--accent); }
 #printer .tray.active .remain { color: var(--accent); }
 /* a spool that runs out before the job ends (alarm), or has little to spare (warn): its ring and its words */
 #printer .tray[data-level="alarm"] { --warn: var(--red); }
 #printer .tray[data-level="warn"] { --warn: var(--amber); }
-#printer .tray[data-level] .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 6px var(--warn); }
+#printer .tray[data-level] .swatch { box-shadow: 0 0 0 3px #000, 0 0 0 5px var(--warn); }
 #printer .tray[data-level] .remain { color: var(--warn); }
 
 /* the printer isn't heard from: the figures are blanks, never the last good ones */

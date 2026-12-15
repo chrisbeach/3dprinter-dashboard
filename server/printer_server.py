@@ -4,8 +4,9 @@
     GET /                      the page (web/printer.html) and its files from PRINTER_WEB_DIR
     GET /config.json           the page's settings from the environment (Config.client_config)
     GET /printer/events        Server-Sent Events: `state` on each report (about once a second) and at least every
-                               HEARTBEAT s; `history` (the last HISTORY_HOURS of temperatures) on connect and every
-                               HISTORY_EVERY s. `state` = {online, mqtt, ...printer_state.view(), alert}.
+                               HEARTBEAT s; `history` (the last HISTORY_HOURS of temperatures and the part fan) on connect and every
+                               HISTORY_EVERY s. `state` = {online, mqtt, ...printer_state.view(), alert, device}:
+                               device {name, model} as the printer announces itself on the LAN (announce.py), or null.
     GET /printer/state         the same state, once
     PUT /printer/alert         {"text", "minutes"}: a message for the page; an empty text clears it
     PUT /printer/job           a sliced .gcode.3mf as Bambu Studio sent it (studio/studio_upload.py), for the next job
@@ -35,6 +36,7 @@ import aiohttp
 import aiomqtt
 from aiohttp import web
 
+import announce
 import printer_state
 from job_files import JobFiles
 from printer_config import Config, ConfigError, load_env_file
@@ -49,6 +51,7 @@ MIN_INTERVAL = 0.5     # s: the shortest gap between `state` events to one clien
 HISTORY_STEP = 10.0    # s between temperature samples
 HISTORY_HOURS = 2
 HISTORY_EVERY = 60.0   # s between `history` events
+HISTORY_SERIES = ['nozzle', 'bed', 'chamber', 'part']  # each sample: [t, °C, °C, °C, the part-cooling fan's %]
 CORS = {'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store'}
 INDEX = 'printer.html'
 CONFIG = web.AppKey('config', Config)
@@ -80,9 +83,10 @@ class Hub:
         self.report_at = None   # unix s of the last report
         self.mqtt = False       # the MQTT session is up
         self.serial = None      # the printer's serial, configured or learnt from its report topic
-        self.history = collections.deque(maxlen=int(HISTORY_HOURS * 3600 / HISTORY_STEP))  # [t, nozzle, bed, chamber]
+        self.history = collections.deque(maxlen=int(HISTORY_HOURS * 3600 / HISTORY_STEP))  # [t, *HISTORY_SERIES]
         self.waiters = set()    # one asyncio.Event per open /printer/events
         self.alert = None       # {'text', 'until'} from PUT /printer/alert
+        self.device = None      # {'name', 'model'} as the printer announces itself (announce.py)
 
     def online(self, now):
         return self.mqtt and self.report_at is not None and now - self.report_at <= REPORT_STALE
@@ -90,7 +94,7 @@ class Hub:
     def state(self, now):
         view = printer_state.view(self.report, self.report_at, self.texts)
         alert = self.alert['text'] if self.alert and now < self.alert['until'] else None
-        return {'online': self.online(now), 'mqtt': self.mqtt, **view, 'alert': alert}
+        return {'online': self.online(now), 'mqtt': self.mqtt, **view, 'alert': alert, 'device': self.device}
 
     def on_report(self, payload, now):
         if 'print' not in payload:
@@ -106,11 +110,12 @@ class Hub:
     def sample(self, now):
         if not self.online(now):
             return
-        temps = printer_state.view(self.report, self.report_at)['temps']
-        self.history.append([round(now), temps['nozzle']['now'], temps['bed']['now'], temps['chamber']['now']])
+        view = printer_state.view(self.report, self.report_at)
+        temps = view['temps']
+        self.history.append([round(now), temps['nozzle']['now'], temps['bed']['now'], temps['chamber']['now'], view['fans']['part']])
 
     def history_event(self):
-        return {'step': HISTORY_STEP, 'series': ['nozzle', 'bed', 'chamber'], 'samples': list(self.history)}
+        return {'step': HISTORY_STEP, 'series': HISTORY_SERIES, 'samples': list(self.history)}
 
 
 
@@ -349,7 +354,8 @@ def build_app(config=None, hub=None, background=True):
     async def lifecycle(app):
         app[HTTP] = aiohttp.ClientSession()
         tasks = [asyncio.ensure_future(mqtt_loop(app[HUB], config)), asyncio.ensure_future(history_loop(app[HUB])),
-                 asyncio.ensure_future(job_loop(app[HUB], app[JOBS]))] if background else []
+                 asyncio.ensure_future(job_loop(app[HUB], app[JOBS])),
+                 asyncio.ensure_future(announce.listen(app[HUB], config.host))] if background else []
         yield
         for task in tasks:
             task.cancel()
