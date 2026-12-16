@@ -1,6 +1,6 @@
 // The Printer screen's `?mock` feed (no service, no camera): `?printer=printing` (the default) | notice (printing, with
 // two of the printer's notices up) | alert (printing, with an alert from an external tool up) | runout (printing, its
-// spool too low to finish the job) | paused (by hand) |
+// spool too low to finish the job) | tall (printing, a job taller than it is wide) | paused (by hand) |
 // fault (paused by the printer over a fault) | failed | finish | idle | offline | silent. The same shape as the
 // service's events. Also the plan service's answers (plan, settings, toolpath) and a Prometheus that
 // answers the power figure (config.js MOCK_CONFIG).
@@ -46,7 +46,7 @@ export function mockPrinter(kind, now) {
   const faults = FAULTS[kind] ?? {};
   const alert = kind === 'alert' ? 'bracket_v2 is printing, but bracket_v3 replaced it (bracket_v3.gcode.3mf). Cancel it if that was not meant.' : null;
   const runout = kind === 'runout';
-  if (kind === 'notice' || kind === 'alert' || runout) kind = 'printing';
+  if (kind === 'notice' || kind === 'alert' || kind === 'tall' || runout) kind = 'printing';
   const faultPause = kind === 'fault'; // as the printer reported that one: PAUSE, the job's error raised, no stage
   if (faultPause) kind = 'paused';
   const printing = ['printing', 'paused'].includes(kind);
@@ -94,10 +94,12 @@ export function mockPrinter(kind, now) {
 }
 
 /** The mock job's walls, as the plan service would answer (printer.js OVERLAY): a 90 × 60 mm tray with rounded
- *  corners standing 57.2 mm tall in the middle of the plate, its 286 layers of 0.2 mm in bands of four. */
-export function mockToolpath() {
-  const q = 100, layers = Array.from({ length: 286 }, (_, i) => Math.round((i + 1) * 0.2 * 1000) / 1000);
-  const loop = [], [x0, y0, x1, y1, rad] = [125, 130, 215, 190, 8];
+ *  corners standing 57.2 mm tall in the middle of the plate, its 286 layers of 0.2 mm in bands of four — or, for the
+ *  `tall` kind, a 50 × 50 mm vase of as many 0.5 mm layers, 143 mm tall. */
+export function mockToolpath(kind) {
+  const tall = kind === 'tall', step = tall ? 0.5 : 0.2;
+  const q = 100, layers = Array.from({ length: 286 }, (_, i) => Math.round((i + 1) * step * 1000) / 1000);
+  const loop = [], [x0, y0, x1, y1, rad] = tall ? [145, 135, 195, 185, 8] : [125, 130, 215, 190, 8];
   for (const [cx, cy, a0] of [[x1 - rad, y0 + rad, -90], [x1 - rad, y1 - rad, 0], [x0 + rad, y1 - rad, 90], [x0 + rad, y0 + rad, 180]]) {
     for (let a = a0; a <= a0 + 90; a += 15) loop.push(Math.round((cx + rad * Math.cos((a * Math.PI) / 180)) * q), Math.round((cy + rad * Math.sin((a * Math.PI) / 180)) * q));
   }

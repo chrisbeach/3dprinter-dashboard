@@ -1,39 +1,20 @@
 /* ---- The Printer page (printer.html; printer.js / printer-screen.js): the frame of every page with no ledger — the
-   view takes the width: the chamber camera at its own 14:9 on the left with the gauges under it, the job and the AMS
-   in a column under the title. ---- */
+   view takes the width: the chamber camera on the left with the gauges along its foot (or down its side), the job and
+   the AMS in a column under the title. ---- */
 #dashboard.printer { --ledger: 0px; --group: var(--accent); } /* --accent: printer.js ACCENT, set by boot.js bootPage */
 
 #printer { position: absolute; left: 28px; right: 28px; top: 20px; bottom: 22px; z-index: 3; --side: 580px; --camw: 1116px; /* 50px between the camera and the column */
   /* the panel's small text a size up from the frame's (dashboard.css), for legibility across the room */
   --fs-small: 22px; --fs-body: 23px; --fs-title: 26px; }
 
-/* the camera: 1680x1080 from the printer, shown whole */
-#printer .cam { position: absolute; left: 0; top: 0; width: var(--camw); aspect-ratio: 14 / 9; background: #07070b; overflow: hidden;
-  box-shadow: inset 0 0 0 2px var(--rule); }
+/* the camera's box, the page's full height: 1680x1080 from the printer across it, whole at the top until a job is zoomed
+   in on */
+#printer .cam { position: absolute; left: 0; top: 0; bottom: 0; width: var(--camw); background: #07070b; overflow: hidden; }
 #printer .cam-picture { position: absolute; left: 0; right: 0; top: 0; aspect-ratio: 14 / 9; transform-origin: 0 0; } /* zoomed in on the job and moved down by printer-screen.js while its walls reach above the plate */
-/* while it is moved down (.shifted) the box runs to the foot of the page, so little of the picture is cut off, and the
-   gauges go to its corners, each group on a backing of its own: the heaters bottom left, the fans top right, the power
-   gauge bottom right, its label top left. While a fault's caption runs across the foot (and the label is hidden) the
-   heaters go top left and the power gauge under the fans. */
-#printer.shifted .cam { aspect-ratio: auto; bottom: 0; }
-#printer.shifted .gauges { z-index: 3; top: 2px; left: 2px; bottom: 2px; width: calc(var(--camw) - 4px); pointer-events: none;
-  grid-template-columns: repeat(3, auto) 1fr auto; grid-template-rows: auto auto 1fr auto; column-gap: 0; align-items: start; }
-#printer.shifted .gauge { padding: 14px 22px 16px; background: rgb(7 7 11 / 0.62); }
-#printer.shifted .cam-label { top: 14px; bottom: auto; }
-#printer.shifted :is(.gauge.nozzle, .gauge.bed, .gauge.chamber, .gauge.power) { align-self: end; } /* the foot row, flush with the box's foot */
-#printer.shifted .cam.faulted ~ .gauges .gauge { align-self: start; }
-#printer.shifted .gauge.nozzle { grid-area: 4 / 1; padding-left: 26px; padding-bottom: 20px; }
-#printer.shifted .gauge.bed { grid-area: 4 / 2; padding-bottom: 20px; }
-#printer.shifted .gauge.chamber { grid-area: 4 / 3; padding-bottom: 20px; border-top-right-radius: 28px; }
-#printer.shifted .cam.faulted ~ .gauges .gauge.nozzle { grid-area: 1 / 1; }
-#printer.shifted .cam.faulted ~ .gauges .gauge.bed { grid-area: 1 / 2; }
-#printer.shifted .cam.faulted ~ .gauges .gauge.chamber { grid-area: 1 / 3; border-radius: 0 0 28px 0; }
-#printer.shifted :is(.gauge.nozzle, .gauge.bed, .gauge.chamber) { min-width: 200px; }
-#printer.shifted .gauge.fans { grid-area: 1 / 5; padding-right: 26px; border-bottom-left-radius: 28px; }
-#printer.shifted .gauge.power { grid-area: 4 / 5; padding-right: 26px; padding-bottom: 20px; border-top-left-radius: 28px; }
-#printer.shifted .cam.faulted ~ .gauges .gauge.power { grid-area: 2 / 5; border-radius: 0 0 0 28px; padding-top: 0; }
-#printer.shifted .cam.faulted ~ .gauges .gauge.fans { border-bottom-left-radius: 0; }
-#printer.shifted .gauge .trend { flex: none; height: 56px; }
+/* …its top edge faded out while it is moved down: it stops short of the walls still to come */
+#printer .cam-edge { position: absolute; left: 0; right: 0; top: -1px; height: 72px; z-index: 1; display: none; pointer-events: none;
+  background: linear-gradient(to bottom, #07070b, #07070b00); }
+#printer .cam-edge.shown { display: block; }
 #printer .cam printer-stream, #printer .cam .still { display: block; width: 100%; height: 100%; }
 /* the picture drawn sharp over the player, zoomed as it is (printer-picture.js); until it has a frame, the player shows */
 /* placed on whole screen pixels by printer-picture.js, one canvas pixel to one screen pixel: never smoothed again */
@@ -53,17 +34,16 @@
 #printer .dims .fig text { font-size: 30px; fill: #000; text-anchor: middle; dominant-baseline: central; letter-spacing: 0.03em; font-variant-numeric: tabular-nums; }
 #printer .dims .fig tspan { font-size: 22px; }
 #printer .cam video { display: block; width: 100%; height: 100%; object-fit: cover; background: #000; }
-#printer .cam-label { position: absolute; z-index: 2; left: 22px; bottom: 14px; font-size: var(--fs-title); letter-spacing: 0.05em; color: var(--accent);
+#printer .cam-label { position: absolute; z-index: 2; left: 22px; top: 8px; font-size: var(--fs-title); letter-spacing: 0.05em; color: var(--accent);
   text-shadow: 0 0 3px #000, 0 0 6px #000, 0 0 10px #000; }
 #printer .cam-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
   font-size: var(--fs-name); letter-spacing: 0.06em; color: var(--salmon); z-index: 1; }
 #printer .cam-status:empty { display: none; }
-/* the printer's faults in Bambu's words (printer-screen.js drawFaults): a caption across the foot of the picture, over a
-   shade so it reads on any frame — each fault behind a bar in its level's colour, its severity and code over the text */
+/* the printer's faults in Bambu's words (printer-screen.js drawFaults): a caption across the foot of the picture, above
+   the gauges, over a shade so it reads on any frame — each fault behind a bar in its level's colour, its severity and code over the text */
 #printer .cam-faults { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; display: none; flex-direction: column; gap: 14px;
-  padding: 52px 26px 18px; background: linear-gradient(to bottom, #00000000, #000000d8 48px); }
+  padding: 44px 26px calc(var(--strip) - 34px + 12px); background: linear-gradient(to bottom, #00000000, #000000d8 34px); }
 #printer .cam.faulted .cam-faults { display: flex; }
-#printer .cam.faulted .cam-label { display: none; }
 #printer .cam-faults .fault { --c: var(--amber); display: grid; grid-template-columns: 12px 1fr; column-gap: 18px; }
 #printer .cam-faults .fault[data-level="alarm"] { --c: var(--red); }
 #printer .cam-faults .fault[data-level="info"] { --c: var(--lavtext); }
@@ -75,10 +55,21 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* the gauges: three heaters, the fans, the power draw (when configured) — label / figures / unit, each one's last two
-   hours under it */
-#printer .gauges { position: absolute; left: 0; bottom: 0; width: var(--camw); top: calc(var(--camw) * 9 / 14 + 26px);
-  display: grid; grid-template-columns: 1fr 1fr 1fr 1.35fr 1.15fr; column-gap: 30px; align-items: stretch; }
-#printer .gauges.no-power { grid-template-columns: 1fr 1fr 1fr 1.35fr; }
+   hours under it. They lie over the foot of the camera's box in a strip `--strip` tall, on a shade. While a job taller
+   than it is wide is drawn (.tall, printer-screen.js syncOverlay) they go down its left side instead, `--rail` wide, and
+   leave the job the box's height. The picture is framed clear of them either way (clearArea). */
+#printer { --strip: 246px; --rail: 276px; } /* --strip: its shade's 34px with it */
+#printer .gauges { position: absolute; z-index: 3; left: 0; bottom: 0; width: var(--camw); height: var(--strip); padding: 44px 26px 18px; pointer-events: none;
+  display: grid; grid-template: minmax(0, 1fr) / 1fr 1fr 1fr 306px 264px; column-gap: 26px;
+  background: linear-gradient(to bottom, #00000000, #000000d8 34px, #000000f0); }
+#printer .cam.faulted ~ .gauges { background: none; } /* the caption's shade runs on under them */
+#printer .gauges.no-power { grid-template-columns: 1fr 1fr 1fr 306px; }
+#printer.tall .gauges { top: 0; width: var(--rail); height: auto; padding: 18px 24px 20px; row-gap: 18px; background: #07070b; border-right: 2px solid var(--rule);
+  grid-template: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr) / 1fr; grid-auto-rows: minmax(0, 1fr); }
+#printer.tall .gauge.fans .figs { flex-direction: column; align-items: flex-start; gap: 0; height: 108px; } /* a line each for the part and aux fans */
+#printer.tall .gauge.fans .fig.minor .value { line-height: 44px; }
+#printer.tall .cam-label { left: calc(var(--rail) + 22px); }
+#printer.tall .cam-faults { left: var(--rail); padding-bottom: 18px; }
 #printer .gauge { display: flex; flex-direction: column; min-width: 0; }
 #printer .gauge > .label { font-size: var(--fs-small); line-height: 26px; color: var(--c); filter: brightness(0.8); letter-spacing: 0.05em; }
 #printer .gauge .figs { display: flex; align-items: baseline; gap: 20px; height: 62px; white-space: nowrap; }

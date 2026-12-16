@@ -76,21 +76,40 @@ export function jobBox(cam, pose, toolpath, drop) {
   return Number.isFinite(u0) ? [u0, v0, u1, v1] : null;
 }
 
-/** How to show the picture so the job fills it: {zoom, x, y} — the picture scaled by `zoom` (≥ 1) about its top left,
- *  then moved by x, y (picture px), so a picture point p shows at zoom·p + (x, y). A small job is zoomed until it
- *  spans `fill` of the box's width or height, at most `maxZoom` (the camera's own pixels are all there is: past that
- *  the picture only blurs), and centred on, as far as the picture still covers the box's sides and foot. Its top is
- *  kept `margin` px clear of the box's top: early in a print the plate is up by the nozzle, near the top of the
- *  picture, and the walls still to come reach above it, so the picture moves down, at most `maxShift` of its height. A job too big to zoom is shown whole, moved down only (x 0, zoom 1). */
-export function pictureView(cam, pose, toolpath, drop, { margin, maxShift, fill, maxZoom }) {
-  const [W, H] = cam.size, box = jobBox(cam, pose, toolpath, drop);
+/** The job with its dimension lines: [u0, v0, u1, v1] (picture px), or null if none of it shows. */
+export function framedBox(cam, pose, toolpath, drop, dims) {
+  const box = jobBox(cam, pose, toolpath, drop);
+  if (!box) return null;
+  const pts = dimensions(cam, pose, toolpath, drop, dims).flatMap((d) => [...d.line, ...d.ticks.flat()]);
+  const u = [box[0], box[2], ...pts.map((p) => p[0])], v = [box[1], box[3], ...pts.map((p) => p[1])];
+  return [Math.min(...u), Math.min(...v), Math.max(...u), Math.max(...v)];
+}
+
+/** Does the job stand taller than it is wide on the picture, its dimension lines with it? Asked at half its height, so
+ *  the answer is the job's own and holds from its first layer to its last: the screen lays its gauges out by it
+ *  (printer.css .tall), where they leave the job the most room. */
+export function isTall(cam, pose, toolpath, dims) {
+  const box = framedBox(cam, pose, toolpath, toolpath.bounds[5] / 2, dims);
+  return !!box && box[3] - box[1] > box[2] - box[0];
+}
+
+/** How to show the picture so the job fills the part of the camera's box that nothing covers, `area` [x0, y0, x1, y1]
+ *  (picture px): {zoom, x, y} — the picture scaled by `zoom` about its top left, then moved by x, y, so a picture
+ *  point p shows at zoom·p + (x, y). The job and its dimension lines (framedBox) are zoomed to fit the area less
+ *  `margin` [across, down] px a side — at least 1, at most `maxZoom`: the camera's own pixels are all there is, past that
+ *  the picture only blurs — and centred in it as far as the picture still covers the area's sides and foot. Early in a
+ *  print the walls still to come reach above the picture: it moves down, no further than their top needs, and never so
+ *  far that the job's foot leaves the area — a job too tall for both loses the top of its walls to come, not the part
+ *  being printed. */
+export function pictureView(cam, pose, toolpath, drop, { margin: [mx, my], maxZoom, dims }, [ax0, ay0, ax1, ay1]) {
+  const [W, H] = cam.size, box = framedBox(cam, pose, toolpath, drop, dims);
   if (!box) return { zoom: 1, x: 0, y: 0 };
   const [u0, v0, u1, v1] = box;
-  const zoom = Math.max(1, Math.min(maxZoom, (fill * W) / Math.max(u1 - u0, 1), (fill * H) / Math.max(v1 - v0, 1)));
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const x = clamp(W / 2 - (zoom * (u0 + u1)) / 2, W * (1 - zoom), 0);
-  const top = Math.min(maxShift * H, Math.max(0, margin - zoom * v0)); // as far down as the job's top needs
-  const y = zoom * (v1 - v0) + 2 * margin > H ? top : clamp(H / 2 - (zoom * (v0 + v1)) / 2, H * (1 - zoom), top);
+  const zoom = clamp(Math.min((ax1 - ax0 - 2 * mx) / Math.max(u1 - u0, 1), (ay1 - ay0 - 2 * my) / Math.max(v1 - v0, 1)), 1, maxZoom);
+  const x = clamp((ax0 + ax1) / 2 - (zoom * (u0 + u1)) / 2, ax1 - W * zoom, ax0);
+  const top = ay0 + my - zoom * v0, foot = ay1 - my - zoom * v1; // where the job's top, and its foot, are just clear
+  const y = clamp(Math.min((top + foot) / 2, foot), ay1 - H * zoom, Math.max(ay0, top));
   return { zoom, x, y };
 }
 

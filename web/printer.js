@@ -36,18 +36,19 @@ export const HEAT = { slow: '#e04038', mid: '#f6bc32', fast: '#30b256', prep: '#
 // translucent hologram. From the plan service (config.js `toolpath`): GET <toolpath>?job=<file>&printing=0|1 →
 // {job, toolpath: {layers, bounds, quantum, bands}}, asked when the job changes and again every retrySeconds while a
 // job prints with none. Shown only while the job prints its layers (RUNNING, layer ≥ 1: the plate's height is the
-// layer's top). A small job is zoomed in on: the picture is scaled up — at most `maxZoom`, as the camera's own
-// 1680x1080 pixels are all there are — until the job spans `fill` of the box's width or height, centred on it.
-// Early in a job the plate is up by the nozzle, at the top of the picture, and the walls to come reach above it: the
-// picture moves down — at most `maxShift` of its height — until the job's top is `margin` picture px clear of the
-// frame's top. The view eases over `shiftSeconds` as the plate drops (printer-camera.js pictureView). `printed`: what is already
+// layer's top). The picture is zoomed in on the job — at most `maxZoom`, as the camera's own 1680x1080 pixels are all
+// there are — until it and its dimension lines fill the part of the box clear of the gauges and of any fault's caption,
+// less `margin` [across, down] picture px a side (room for the figures on the lines). Early in a job the plate is up by
+// the nozzle, at the top of the picture, and the walls to come reach above it: the picture moves down until their top
+// is clear of the frame's. The view eases over `shiftSeconds` as the plate drops (printer-camera.js pictureView). The
+// gauges lie along the box's foot, or down its left side while the job is a tall one (isTall). `printed`: what is already
 // printed is drawn at this share of the rest (the real part shows through); `dim`: how much the glow darkens the
 // picture behind it. `dims`: the job's size (the toolpath's `size`) drawn over it as dimension lines — width and depth
 // `gap` mm out from its sides at the plate, height up its far corner, a `tick` mm stroke across each end, each figure
 // on a pill `pill` picture px tall (printer-camera.js dimensions). `?printeroverlay=0` leaves it all off.
 export const OVERLAY = { retrySeconds: 60, timeoutSeconds: 40,
   colour: ACCENT, gridMm: 10, scanSeconds: 7, printed: 0.22, dim: 0.18, fps: 30,
-  margin: 40, maxShift: 0.6, fill: 0.6, maxZoom: 2.5, shiftSeconds: 4,
+  margin: [100, 56], maxZoom: 2.5, shiftSeconds: 4,
   dims: { gap: 8, tick: 5, pill: 40 } };
 // The chamber camera as a lens (printer-camera.js): OpenCV's fisheye model — focal lengths f, centre c (picture px),
 // k1–k4 — and where it sits: r (rotation vector) and t (mm) take a point in the printer's world (the g-code's x, y; z up

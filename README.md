@@ -11,7 +11,7 @@ A live wall dashboard for a Bambu Lab 3D printer, read over the printer's own LA
 - A progress bar that becomes a heat map of the job's layers (needs the Studio uploader)
 - The job's slicer settings: preset, layer height, walls, infill, supports, filament weight (needs the Studio uploader)
 - A g-code "hologram" of the job's walls over the camera picture (needs the Studio uploader)
-- The camera zooms in on small jobs while they print, framed on the job (up to 2.5×). The picture is resampled straight from the camera's full 1680×1080 frame to the screen's pixels with a Lanczos-3 filter (WebGL 2), sharper than the browser's own scaling
+- The camera zooms in on the job while it prints (up to 2.5×), framed with its dimension lines in the part of the picture that nothing covers. The gauges lie along the foot of the picture for a wide job and down its side for a tall one. The picture is resampled straight from the camera's full 1680×1080 frame to the screen's pixels with a Lanczos-3 filter (WebGL 2), sharper than the browser's own scaling
 - The job's width, depth and height as dimension lines over the hologram (needs the Studio uploader)
 - Whether each AMS spool the job uses will last: what it still needs, how little it has to spare, or when it runs out, marked on the progress bar (needs the Studio uploader)
 - The printer's name and model, as it announces itself on the LAN
@@ -183,7 +183,7 @@ python3 -m http.server -d web 8094
 | URL | Shows |
 |---|---|
 | `printer.html?mock=1` | A print at 42 %, with every optional feature on |
-| `…&printer=<state>` | `printing`, `notice`, `alert`, `runout` (a spool too low to finish), `paused`, `fault`, `failed`, `finish`, `idle`, `offline` or `silent` (no service) |
+| `…&printer=<state>` | `printing`, `notice`, `alert`, `runout` (a spool too low to finish), `tall` (a job taller than it is wide), `paused`, `fault`, `failed`, `finish`, `idle`, `offline` or `silent` (no service) |
 | `…&config=absent.json` | No extensions: the plain bar, no settings, no overlay, no power |
 | `…&boot=0` / `…&boot=loop` | Skip the power-on sequence, or replay it endlessly |
 | `…&accent=%23rrggbb` | Another frame colour |

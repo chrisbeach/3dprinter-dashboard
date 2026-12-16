@@ -1,5 +1,6 @@
 // The Printer screen (settings in printer.js, view in printer-logic.js): the chamber camera live on the left, the
-// heaters, fans and (when configured) the power draw under it, and any fault the printer raises captioned across the
+// heaters, fans and (when configured) the power draw along its foot — or down its side while it shows a tall job
+// (syncOverlay) — and any fault the printer raises captioned across the
 // foot of the picture in Bambu's own words (drawFaults); on the right the job — its state, progress, layer, time left
 // and when it ends — and the AMS's spools, each the job uses saying whether it will last (printer-logic.js spoolForecast). While a job prints, and once it has printed, the title says so (PRINTING /
 // PRINTED) and the state's block gives its room to the settings the job was sliced with (`setup`), which come with the
@@ -11,7 +12,7 @@
 import * as CFG from './printer.js';
 import { MOCK_SOURCE } from './config.js';
 import { printerView, settingsChips, machineChips, feedLive, historySeries, heatBar } from './printer-logic.js';
-import { cameraPose, plateDrop, pictureView, wallMesh, dimensions } from './printer-camera.js';
+import { cameraPose, plateDrop, isTall, pictureView, wallMesh, dimensions } from './printer-camera.js';
 import { KioskStream } from './stream.js';
 import { sparkPoints, pointsAttr, areaAttr } from './spark.js';
 
@@ -110,10 +111,12 @@ export function createPrinter(root, cfg, params) {
     el('span', 'vlabel', s).textContent = seg.label;
   }
 
-  // ---- left: the camera, the gauges under it
+  // ---- left: the camera, the gauges over its foot or its side
   const cam = el('div', 'cam', panel);
   const picture = el('div', 'cam-picture', cam); // the player, zoomed in on the job and moved down while its walls reach above the plate (syncOverlay)
   picture.style.transition = `transform ${OVERLAY.shiftSeconds}s linear`;
+  const edge = el('div', 'cam-edge', cam); // fades the picture's top edge out while it is moved down
+  edge.style.transition = `transform ${OVERLAY.shiftSeconds}s linear`;
   const dims = svgEl('svg', 'dims', cam); // the job's size, as dimension lines over its walls (drawDims)
   let dimsKey = '';
   const camStatus = el('div', 'cam-status', cam);
@@ -159,9 +162,9 @@ export function createPrinter(root, cfg, params) {
   const planUrl = cfg.plan === MOCK_SOURCE ? null : cfg.plan; // MOCK_SOURCE: the mock feed carries its own plan
   const heat = { plan: null, w: 0, h: 0, veil: null, done: null, ahead: null, now: null }; // the heat map as drawn
   // the job's walls over the camera: `key` the job they were last asked for, `toolpath` the plan service's answer (null
-  // none), `view` printer-overlay.js's; the picture's view (printer-camera.js pictureView) eases from `from` to `to`
+  // none), `tall` whether that job is a tall one (isTall), `view` printer-overlay.js's; the picture's view (printer-camera.js pictureView) eases from `from` to `to`
   // starting at `since` (ms)
-  const overlay = { key: '', askedAt: -Infinity, asking: false, settled: false, toolpath: null, walls: null, view: null,
+  const overlay = { key: '', askedAt: -Infinity, asking: false, settled: false, toolpath: null, walls: null, tall: false, view: null,
     loading: false, drop: { from: null, to: null, since: 0 }, from: WHOLE, to: WHOLE, since: 0 };
   const pose = cameraPose(CAMERA);
   const videoUrl = cfg.video;
@@ -353,7 +356,7 @@ export function createPrinter(root, cfg, params) {
     if (!key || overlay.settled || overlay.asking || now - overlay.askedAt < OVERLAY.retrySeconds) return;
     overlay.asking = true;
     overlay.askedAt = now;
-    const answer = cfg.toolpath === MOCK_SOURCE ? import('./printer-mock.js').then(({ mockToolpath }) => ({ job: want.job, toolpath: mockToolpath() }))
+    const answer = cfg.toolpath === MOCK_SOURCE ? import('./printer-mock.js').then(({ mockToolpath }) => ({ job: want.job, toolpath: mockToolpath(params.get('printer')) }))
       : (() => {
         const url = new URL(cfg.toolpath, location.href);
         url.searchParams.set('job', want.job);
@@ -365,10 +368,21 @@ export function createPrinter(root, cfg, params) {
       if (overlay.key !== key || (!mock && a.job !== want.job)) return; // the printer moved on while this was asked (a mock takes any)
       overlay.toolpath = a.toolpath ? { job: want.job, ...a.toolpath } : null;
       overlay.walls = overlay.toolpath ? wallMesh(overlay.toolpath) : null;
+      overlay.tall = !!overlay.toolpath && isTall(CAMERA, pose, overlay.toolpath, OVERLAY.dims);
       overlay.settled = !!a.toolpath || !want.printing;
     })
       .catch((err) => console.warn('printer toolpath failed', err)) // the plan service is down or out of reach: asked again later
       .finally(() => { overlay.asking = false; if (state.shown) render(); });
+  }
+
+  /** The part of the camera's box that nothing covers, [x0, y0, x1, y1] in picture px, as laid out now: right of the
+   *  gauges while they are down its side (panel.tall), and down to the first line of what is written across its foot —
+   *  a fault's caption, or the gauges. */
+  function clearArea() {
+    const px = CAMERA.size[0] / cam.clientWidth, tall = panel.classList.contains('tall');
+    const firstLine = (box) => box.offsetTop + parseFloat(getComputedStyle(box).paddingTop); // below its shade
+    const foot = cam.classList.contains('faulted') ? firstLine(camFaults) : tall ? cam.clientHeight : firstLine(gauges);
+    return [tall ? gauges.offsetWidth : 0, 0, cam.clientWidth, foot].map((v) => v * px);
   }
 
   /** The walls over the picture (v.overlay {layer} while the job prints its layers): the plate's drop at that layer,
@@ -378,16 +392,18 @@ export function createPrinter(root, cfg, params) {
     askToolpath(v.planFor, now);
     const tp = overlay.toolpath, drop = v.overlay && tp?.job === v.planFor?.job ? plateDrop(tp, v.overlay.layer, v.overlay.off) : null;
     const on = drop != null && !!overlay.walls && state.shown && v.live;
-    const want = on ? pictureView(CAMERA, pose, tp, drop, OVERLAY) : WHOLE;
+    panel.classList.toggle('tall', on && overlay.tall); // the gauges down the side: before clearArea() measures what they leave
+    const want = on ? pictureView(CAMERA, pose, tp, drop, OVERLAY, clearArea()) : WHOLE;
     const to = { zoom: Math.round(want.zoom * 100) / 100, x: Math.round(want.x), y: Math.round(want.y) };
     if (to.zoom !== overlay.to.zoom || to.x !== overlay.to.x || to.y !== overlay.to.y) {
       const t = performance.now(), px = cam.clientWidth / CAMERA.size[0]; // the picture fills the cam box's width
       Object.assign(overlay, { from: viewAt(t), to, since: t });
       // a transform, so the compositor scales the camera's own frame: no pixels lost to a smaller copy on the way
       picture.style.transform = `translate(${(to.x * px).toFixed(1)}px, ${(to.y * px).toFixed(1)}px) scale(${to.zoom})`;
+      edge.style.transform = `translateY(${(to.y * px).toFixed(1)}px)`;
+      edge.classList.toggle('shown', to.y > 0);
     }
     cam.classList.toggle('overlaid', on);
-    panel.classList.toggle('shifted', to.y > 0); // the camera's box runs down to the foot and the gauges sit over its top
     if (on && drop !== overlay.drop.to) { // eased as the picture is: the end g-code lowers the plate tens of mm at once
       const t = performance.now();
       overlay.drop = { from: overlay.drop.to == null ? drop : dropAt(t), to: drop, since: t };
